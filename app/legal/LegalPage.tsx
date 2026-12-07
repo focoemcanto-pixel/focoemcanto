@@ -11,11 +11,13 @@ export default function LegalPage({
   title,
   intro,
   sections,
+  updated = '5 de agosto de 2026',
 }: {
   eyebrow: string
   title: string
   intro: string
   sections: LegalSection[]
+  updated?: string
 }) {
   return (
     <main style={{ minHeight: '100vh', background: 'linear-gradient(180deg,#09070f 0%,#11101a 100%)', color: '#f8f7fb', padding: '48px 20px 72px' }}>
@@ -29,7 +31,7 @@ export default function LegalPage({
           <p style={{ margin: 0, color: '#a882ff', fontWeight: 800, letterSpacing: '.16em', textTransform: 'uppercase', fontSize: 12 }}>{eyebrow}</p>
           <h1 style={{ fontSize: 'clamp(2.25rem,6vw,4.5rem)', lineHeight: 1, letterSpacing: '-.055em', margin: '14px 0 18px' }}>{title}</h1>
           <p style={{ margin: 0, color: 'rgba(255,255,255,.72)', fontSize: '1.08rem', lineHeight: 1.75, maxWidth: 760 }}>{intro}</p>
-          <p style={{ marginTop: 18, color: 'rgba(255,255,255,.46)', fontSize: 14 }}>Última atualização: 5 de agosto de 2026</p>
+          <p style={{ marginTop: 18, color: 'rgba(255,255,255,.46)', fontSize: 14 }}>Última atualização: {updated}</p>
         </header>
 
         <section style={{ display: 'grid', gap: 18 }}>
