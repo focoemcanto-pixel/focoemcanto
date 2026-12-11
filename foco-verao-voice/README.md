@@ -1,0 +1,3 @@
+# Minha Voz – Foco Verão
+Source pinned: focoemcanto-pixel/hubfocoemcanto@a0fd18577be75130939b5803ed735e08371a1a70. Reuses original free Aquecimento pack templates, PitchStage, transpose, VoiceTracker, piano engine, microphone worklet and audio clips. Local adapter only: provisional selected preset, no school login/session write or server score, no harmony/independence exercise. Child-facing page is isolated from the marketing site scripts. Study progress is local. Samples: Salamander Grand Piano V3, CC BY 3.0; attribution included. Original photographs cropped from approved art. Dashboard markup preserved except links to Minha Voz.
+Build: npm run build; engine tests run before bundling via scripts/build-foco-verao-voice.cjs.

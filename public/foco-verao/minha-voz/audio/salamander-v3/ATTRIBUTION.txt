@@ -1,0 +1,4 @@
+Salamander Grand Piano V3 — Yamaha C5, gravado por Alexander Holm.
+Licença: Creative Commons Attribution 3.0 Unported (CC BY 3.0) — https://creativecommons.org/licenses/by/3.0/
+Fonte: https://github.com/sfzinstruments/SalamanderGrandPiano (camada de intensidade v10, 30 notas A0–C8, a cada terça menor).
+Alterações: corte em 6 s com fade-out de 1,2 s e conversão para MP3 160 kbps (FOCO em Canto, 2026-12-01).

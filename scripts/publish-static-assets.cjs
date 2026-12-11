@@ -14,3 +14,5 @@ for (const url of urls) {
   if (!fs.existsSync(path.join(output, url))) throw new Error(`Missing published asset: ${url}`);
 }
 console.log(`Verified ${new Set(urls).size} Trade static assets in the export.`);
+
+require('./build-foco-verao-voice.cjs');
