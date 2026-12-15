@@ -7,7 +7,56 @@ import {generateExercise} from './vendor/lib/training-engine/transpose';
 import {VOICE_PRESETS} from './vendor/lib/training-engine/voice-presets';
 import {midiToBrazilianNoteName} from './vendor/lib/audio/pitch';
 const BREATH=[['S',30,'Solte o ar em S contínuo, com suavidade.'],['Z',20,'Faça um Z sonoro, sem apertar a garganta.'],['Mzão',20,'Faça um M confortável, com os lábios juntos.'],['Mzinho',20,'Faça um M menor e delicado, sem pressão.'],['Ataques',null,'Faça quatro ataques leves e curtos e um mais longo, sem forçar. Respire naturalmente e termine quando estiver confortável.']] as const;
-const BODY=[["Estique os braços acima da cabeça","Eleve os dois braços acima da cabeça, alongando suavemente. Mantenha os ombros relaxados e respire naturalmente.","01-bracos-acima.webp","Pessoa com os dois braços estendidos acima da cabeça."],["Mobilidade circular do pescoço","Faça pequenos movimentos circulares lentos e confortáveis, sem forçar a extensão para trás. Interrompa se sentir tontura ou dor.","02-mobilidade-cervical.webp","Demonstração de mobilidade suave do pescoço."],["Olhe por cima do ombro direito","Mantenha o tronco voltado para frente e gire a cabeça suavemente para a direita, até onde estiver confortável.","03-olhar-direita.webp","Pessoa olhando em direção ao ombro direito."],["Olhe por cima do ombro esquerdo","Volte ao centro e gire suavemente a cabeça para a esquerda, sem mover o tronco.","04-olhar-esquerda.webp","Pessoa olhando em direção ao ombro esquerdo."],["Alongue o lado esquerdo do pescoço","Incline a cabeça para a direita. Apoie de leve a mão direita sobre a cabeça, sem puxar, e estenda o braço esquerdo confortavelmente.","05-lateral-direita.webp","Pessoa inclinando a cabeça para a direita e estendendo o braço esquerdo."],["Alongue o lado direito do pescoço","Incline a cabeça para a esquerda. Apoie de leve a mão esquerda sobre a cabeça, sem puxar, e estenda o braço direito confortavelmente.","06-lateral-esquerda.webp","Pessoa inclinando a cabeça para a esquerda e estendendo o braço direito."],["Cabeça para trás","Eleve suavemente o olhar em direção ao teto, sem levar a cabeça ao limite. Volte devagar ao centro.","07-cabeca-atras.webp","Pessoa olhando suavemente para cima."],["Cabeça para frente","Aproxime suavemente o queixo do peito sem pressionar. Volte devagar à posição neutra.","08-cabeca-frente.webp","Pessoa inclinando a cabeça para frente."]] as const;
+const BODY = [
+  {
+    title: 'Braços acima da cabeça',
+    guidance: 'Estique os dois braços para cima até onde for confortável. Mantenha os ombros relaxados e respire naturalmente.',
+    image: '01-bracos-acima.webp',
+    alt: 'Pessoa com os dois braços estendidos acima da cabeça.',
+  },
+  {
+    title: 'Mobilidade circular do pescoço',
+    guidance: 'Faça pequenos movimentos circulares, devagar e dentro de uma amplitude confortável. Evite jogar a cabeça para trás.',
+    image: '02-mobilidade-cervical.webp',
+    alt: 'Demonstração de mobilidade suave do pescoço.',
+  },
+  {
+    title: 'Olhe por cima do ombro direito',
+    guidance: 'Mantenha o tronco voltado para frente e gire a cabeça suavemente para a direita, até onde estiver confortável. Volte ao centro.',
+    image: '03-olhar-direita.webp',
+    alt: 'Pessoa olhando em direção ao próprio ombro direito.',
+  },
+  {
+    title: 'Olhe por cima do ombro esquerdo',
+    guidance: 'Mantenha o tronco voltado para frente e gire a cabeça suavemente para a esquerda, até onde estiver confortável. Volte ao centro.',
+    image: '04-olhar-esquerda.webp',
+    alt: 'Pessoa olhando em direção ao próprio ombro esquerdo.',
+  },
+  {
+    title: 'Inclinação lateral à direita',
+    guidance: 'Incline a cabeça para a direita. Apoie de leve a mão direita sobre a cabeça, sem puxar, e estenda o braço esquerdo confortavelmente.',
+    image: '05-lateral-direita.webp',
+    alt: 'Pessoa inclinando a cabeça para a direita com apoio da mão direita e o braço esquerdo estendido.',
+  },
+  {
+    title: 'Inclinação lateral à esquerda',
+    guidance: 'Incline a cabeça para a esquerda. Apoie de leve a mão esquerda sobre a cabeça, sem puxar, e estenda o braço direito confortavelmente.',
+    image: '06-lateral-esquerda.webp',
+    alt: 'Pessoa inclinando a cabeça para a esquerda com apoio da mão esquerda e o braço direito estendido.',
+  },
+  {
+    title: 'Cabeça para trás',
+    guidance: 'Eleve suavemente o olhar em direção ao teto, sem levar a cabeça ao limite. Volte devagar ao centro.',
+    image: '07-cabeca-atras.webp',
+    alt: 'Pessoa inclinando levemente a cabeça para trás.',
+  },
+  {
+    title: 'Cabeça para frente',
+    guidance: 'Aproxime suavemente o queixo do peito, sem pressionar. Volte devagar ao centro.',
+    image: '08-cabeca-frente.webp',
+    alt: 'Pessoa inclinando a cabeça para frente.',
+  },
+];
 const BODY_VERSION=2;
 const BODY_ASSETS='/foco-verao/minha-voz/alongamentos/';
 type Song={title:string,url:string};
@@ -16,24 +65,63 @@ function readList<T>(k:string):T[]{try{const x=JSON.parse(localStorage.getItem(k
 function youtube(raw:string){try{const u=new URL(raw.trim());if(u.protocol!=='https:'&&u.protocol!=='http:')return '';let id='';if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com'].includes(u.hostname)){id=u.pathname==='/watch'?u.searchParams.get('v')||'':u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)$/)?.[1]||''}else if(u.hostname==='youtu.be')id=u.pathname.slice(1);return /^[\w-]{11}$/.test(id)?'https://www.youtube.com/watch?v='+id:''}catch{return ''}}
 const VOCALS=AQUECIMENTO_STEPS.filter(x=>x.coach&&!x.bonus);
 const key='fv-voice-v1'; const day=()=>new Date().toLocaleDateString('pt-BR');
-type Data={bodyVersion:number,date:string,ms:number,body:boolean,breath:number[],vocal:string[],preset:string, resume:string, bodyIndex:number, breathIndex:number, vocalIndex:number, bodySteps:number[], songIndex:number};
-const fresh=():Data=>({bodyVersion:BODY_VERSION,date:day(),ms:0,body:false,breath:[],vocal:[],preset:'',resume:'body-intro',bodyIndex:0,breathIndex:0,vocalIndex:0,bodySteps:[],songIndex:-1});
-function read():Data{try{const x=JSON.parse(localStorage.getItem(key)||'null'); if(x&&x.date===day()){const n={...fresh(),...x};return x.bodyVersion===BODY_VERSION?n:{...n,bodyVersion:BODY_VERSION,body:false,bodySteps:[],bodyIndex:0,resume:x.resume==='body'?'body-intro':n.resume};}return {...fresh(),preset:x?.preset||''}}catch{return fresh()}}
+type Data={bodyVersion:number,date:string,ms:number,body:boolean,breath:number[],vocal:string[],preset:string, resume:string, bodyIndex:number, breathIndex:number, vocalIndex:number, bodySteps:number[], bodyTimes:Partial<Record<number, number>>, songIndex:number};
+const fresh=():Data=>({bodyVersion:BODY_VERSION,date:day(),ms:0,body:false,breath:[],vocal:[],preset:'',resume:'body-intro',bodyIndex:0,breathIndex:0,vocalIndex:0,bodySteps:[],bodyTimes:{},songIndex:-1});
+function read():Data{try{const x=JSON.parse(localStorage.getItem(key)||'null'); if(x&&x.date===day()){const n={...fresh(),...x};return x.bodyVersion===BODY_VERSION?n:{...n,bodyVersion:BODY_VERSION,body:false,bodySteps:[],bodyTimes:{},bodyIndex:0,resume:x.resume==='body'?'body-intro':n.resume};}return {...fresh(),preset:x?.preset||''}}catch{return fresh()}}
 const fmt=(ms:number)=>{let s=Math.floor(ms/1000);return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
 function App(){const [data,setData]=useState<Data>(read),[screen,setScreen]=useState('home'),[running,setRunning]=useState(false),[elapsed,setElapsed]=useState(0),[body,setBody]=useState(()=>Math.min(BODY.length-1,Math.max(0,data.bodyIndex||0))),[breath,setBreath]=useState(()=>Math.min(BREATH.length-1,Math.max(0,data.breathIndex||0))),[vocal,setVocal]=useState(()=>Math.min(VOCALS.length-1,Math.max(0,data.vocalIndex||0))),[stage,setStage]=useState(false),[stageDone,setStageDone]=useState(false),[error,setError]=useState('');
 const [songs,setSongs]=useState<Song[]>(()=>readList<Song>('fv-voice-songs-v1')),[songIndex,setSongIndex]=useState(data.songIndex),[songTitle,setSongTitle]=useState(''),[songUrl,setSongUrl]=useState(''),[notes,setNotes]=useState<Note[]>(()=>readList<Note>('fvnotes')),[noteIndex,setNoteIndex]=useState(-1),[noteTitle,setNoteTitle]=useState(''),[noteWords,setNoteWords]=useState(''),[video,setVideo]=useState<File|null>(null);
 const dataRef=useRef(data);const live=useRef(0),session=useRef(0),timer=useRef(0),last=useRef(0); const [demo,setDemo]=useState<HTMLAudioElement|null>(null);
 function persist(p:Partial<Data>){const n={...dataRef.current,...p};dataRef.current=n;setData(n);try{localStorage.setItem(key,JSON.stringify(n))}catch{setError('Não foi possível salvar o progresso neste navegador.')}}
-function flush(){if(!live.current)return;const ms=Math.max(0,performance.now()-live.current);live.current=0;session.current+=ms;persist({ms:dataRef.current.ms+ms});}
-function stop(){flush();setRunning(false);clearInterval(timer.current);setElapsed(last.current);}
+function pause() {
+  if (live.current) {
+    const ms = Math.max(0, performance.now() - live.current);
+    live.current = 0;
+    last.current += ms;
+    session.current += ms;
+    const saved: Partial<Data> = { ms: dataRef.current.ms + ms };
+    if (screen === 'body') {
+      saved.bodyTimes = { ...dataRef.current.bodyTimes, [body]: last.current };
+    }
+    persist(saved);
+  }
+  clearInterval(timer.current);
+  setRunning(false);
+  setElapsed(last.current);
+}
 function start(){if(live.current)return;live.current=performance.now();setRunning(true);}
 useEffect(()=>{if(!running)return;timer.current=window.setInterval(()=>{if(!live.current)return;const now=performance.now();const delta=Math.max(0,now-live.current);setElapsed(last.current+delta)},100);return()=>clearInterval(timer.current)},[running]);
-useEffect(()=>{const hide=()=>{if(document.hidden){if(live.current){last.current+=Math.max(0,performance.now()-live.current);flush();setRunning(false);setElapsed(last.current);}demo?.pause();}};const pagehide=()=>flush();document.addEventListener('visibilitychange',hide);window.addEventListener('pagehide',pagehide);return()=>{document.removeEventListener('visibilitychange',hide);window.removeEventListener('pagehide',pagehide);}},[demo]);
-function pause(){if(live.current)last.current+=Math.max(0,performance.now()-live.current);stop();}
+useEffect(() => {
+  const suspend = () => { pause(); demo?.pause(); };
+  const hide = () => { if (document.hidden) suspend(); };
+  document.addEventListener('visibilitychange', hide);
+  window.addEventListener('pagehide', suspend);
+  return () => {
+    document.removeEventListener('visibilitychange', hide);
+    window.removeEventListener('pagehide', suspend);
+  };
+}, [demo, screen, body]);
 function reset(){pause();last.current=0;setElapsed(0);demo?.pause();}
-function go(s:string){reset();setStage(false);setStageDone(false);setScreen(s);if(s!=='home'&&s!=='summary')persist({resume:s});else if(s==='summary')persist({resume:'body-intro',bodyIndex:0,breathIndex:0,vocalIndex:0});window.scrollTo(0,0)}
-function enterBody(i:number){setBody(i);persist({bodyIndex:i});go('body')}
-function finishBody(){const practiced=last.current+(live.current?performance.now()-live.current:0)>0;pause();if(practiced){const steps=[...new Set([...dataRef.current.bodySteps,body])];persist({bodySteps:steps,body:steps.length===BODY.length})}if(body<BODY.length-1)enterBody(body+1);else enterBreath(0)}
+function go(s:string){reset();setStage(false);setStageDone(false);setScreen(s);if(s!=='home'&&s!=='summary')persist({resume:s});window.scrollTo(0,0)}
+function completeSession() {
+  go('summary');
+  persist({resume:'body-intro',bodyIndex:0,breathIndex:0,vocalIndex:0});
+}
+function enterBody(i:number) {
+  go('body');
+  setBody(i);
+  persist({bodyIndex:i});
+  last.current = dataRef.current.bodyTimes?.[i] ?? 0;
+  setElapsed(last.current);
+}
+function finishBody(){
+  pause();
+  if(last.current > 0){
+    const steps=[...new Set([...dataRef.current.bodySteps,body])];
+    persist({bodySteps:steps,body:steps.length===BODY.length});
+  }
+  if(body<BODY.length-1)enterBody(body+1);else enterBreath(0);
+}
 function finishBreath(){const practiced=last.current+(live.current?performance.now()-live.current:0)>0;pause();if(practiced)persist({breath:[...new Set([...dataRef.current.breath,breath])]});if(breath<BREATH.length-1)enterBreath(breath+1);else enterVocal(0)}
 function enterBreath(i:number){setBreath(i);persist({breathIndex:i});go('breath')}
 function enterVocal(i:number){setVocal(i);persist({vocalIndex:i});go('vocal')}
@@ -50,18 +138,47 @@ function addSong(){const title=songTitle.trim(),url=songUrl.trim()?youtube(songU
 function saveNote(){if(!noteTitle.trim()||!noteWords.trim()){setError('Dê um título e escreva sua ideia.');return}const next=notes.slice();const n={title:noteTitle.trim(),words:noteWords};if(noteIndex<0)next.push(n);else next[noteIndex]=n;if(storeList('fvnotes',next,setNotes)){setNoteIndex(-1);setNoteTitle('');setNoteWords('')}}
 async function shareVideo(){if(!video)return;try{if(!navigator.canShare?.({files:[video]})){setError('O compartilhamento de arquivos não está disponível neste navegador. Envie o vídeo ao professor pelo seu canal habitual.');return}await navigator.share({files:[video],title:'Minha prática vocal'});setError('')}catch(e){if((e as Error).name!=='AbortError')setError('Não foi possível abrir o compartilhamento.')}} 
 const selectedSong=songs[songIndex];
+const movement=BODY[body];
 const target=BREATH[breath]?.[1];const shown=data.ms+(live.current?Math.max(0,performance.now()-live.current):0);const pct=Math.min(100,shown/1800000*100);
 if(stage&&gen&&preset)return <div className="fv-stage"><PitchStage exercise={gen.exercise} criteria={gen.criteria} band={gen.band} tessitura={preset.tessitura} latencyMs={()=>0} onFrame={()=>{}} onAudioInfo={()=>{}} onRestart={()=>{}} onFinished={finishStage} onPhase={phase} onExit={()=>{pause();setStage(false)}} coach={item.coach} back={{href:'#',label:'Minha Voz'}}/><div className="fv-stage-note">Referência provisória · use fones · sem avaliação de tessitura</div></div>;
 return <main className="fv"><header className="fv-header"><button className="back" aria-label="Voltar" onClick={()=>screen==='home'?location.assign('/foco-verao/'):go('home')}>‹</button><span className="brand">FOCO <b>VERÃO</b></span><span className="profile">Valentina <small>Minha jornada</small></span></header>
 {error&&<p role="alert" className="notice">{error}</p>}
 {screen==='home'?<><section className="hero"><div className="hero-photo" role="img" aria-label="Cantora jovem com fones e microfone"/><div className="hero-copy"><span className="eyebrow">♪ ESTÚDIO VOCAL</span><h1>Minha Voz</h1><h2>Olá, Valentina! 👋</h2><p>Seu espaço para desenvolver, praticar e evoluir a sua voz.</p><button className="primary" onClick={()=>{session.current=0;resume()}}>▶ Começar / continuar jornada</button><button className="secondary" onClick={()=>go('practice-intro')}>Praticar livremente →</button></div><aside className="goal"><span>◎ Meta diária</span><div className="ring" style={{'--pct':`${pct}%`} as React.CSSProperties}><strong>{fmt(shown)}</strong><small> / 30 min</small></div><small>No seu ritmo, sem pressão.</small></aside></section><section className="panel"><h2>Sua jornada vocal</h2><div className="steps">{[['1','Aquecimento corporal',data.body,'body'],['2','Respiração',data.breath.length===5,'breath'],['3','Aquecimento vocal',data.vocal.length===VOCALS.length,'vocal'],['4','Minha prática',false,'practice-intro']].map(([n,label,done,s])=><button key={String(n)} className="step" onClick={()=>s==='body'?go('body-intro'):s==='breath'?enterBreath(0):s==='vocal'?enterVocal(0):go(String(s))}><i>{done?'✓':n}</i><span>{label}</span></button>)}</div></section><section className="cards"><button onClick={()=>go('body-intro')}><img src="/foco-verao/minha-voz/body.webp" alt=""/><strong>Aquecimento corporal</strong><small>Relaxe e prepare o corpo</small></button><button onClick={()=>enterBreath(0)}><img src="/foco-verao/minha-voz/breath.webp" alt=""/><strong>Respiração</strong><small>Controle do ar no seu ritmo</small></button><button onClick={()=>enterVocal(0)}><img src="/foco-verao/minha-voz/hero.webp" alt=""/><strong>Aquecimento vocal</strong><small>Vocalizes guiados com piano</small></button><button onClick={()=>go('summary')}><span className="goldicon">◉</span><strong>Meu progresso</strong><small>Tempo real de prática</small></button></section></>:null}
-{screen==='body-intro'&&<section className="panel" style={{maxWidth:660,margin:'18px auto',textAlign:'center'}}><span className="eyebrow">ETAPA 1 · PREPARAÇÃO CORPORAL</span><h1>Aquecimento corporal</h1><p>Prepare o corpo antes de cantar. São oito movimentos guiados, um de cada vez, com demonstração visual.</p><p>Faça tudo com suavidade, respirando naturalmente. Pare se sentir dor, tontura ou desconforto.</p><button className="primary" onClick={()=>enterBody(0)}>Começar alongamentos →</button>{data.bodySteps.length>0&&!data.body&&<button className="secondary" onClick={()=>enterBody(Math.min(BODY.length-1,Math.max(0,data.bodyIndex||0)))}>Continuar de onde parei</button>}</section>}
-{screen==='body'&&<section className="panel" style={{maxWidth:720,margin:'12px auto',padding:'clamp(12px,2vw,22px)',display:'grid',gap:12}}><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}><span className="eyebrow">ALONGAMENTO {body+1} DE {BODY.length}</span><span style={{fontSize:13,color:'#b6d4c9'}}>{data.bodySteps.length}/{BODY.length} praticados</span></div><div aria-label={`Etapa ${body+1} de ${BODY.length}`} style={{display:'grid',gridTemplateColumns:`repeat(${BODY.length},1fr)`,gap:5}}>{BODY.map((b,i)=><span key={b[2]} style={{height:5,borderRadius:9,background:i===body?'#ffdb83':data.bodySteps.includes(i)?'#72f4d1':'#345d51'}}/>)}</div><div key={BODY[body][2]} style={{position:'relative',background:'#082b2b',borderRadius:18,overflow:'hidden',border:'1px solid #cfa95c88',display:'grid',placeItems:'center',minHeight:220}}><img src={BODY_ASSETS+BODY[body][2]} alt={BODY[body][3]} style={{width:'100%',height:'clamp(220px,45dvh,480px)',objectFit:'contain',display:'block'}} onError={e=>{e.currentTarget.hidden=true;const n=e.currentTarget.nextElementSibling as HTMLElement|null;if(n)n.hidden=false;}}/><p hidden style={{padding:18,textAlign:'center'}}>Demonstração visual ainda não disponível nesta versão de desenvolvimento.</p></div><div><h1 style={{fontSize:'clamp(28px,5vw,44px)',margin:'4px 0 8px'}}>{BODY[body][0]}</h1><p style={{margin:'0 0 6px'}}>{BODY[body][1]}</p><small>Sem pressa e sem forçar. Pare se sentir desconforto.</small></div><div className="clock" style={{fontSize:36,textAlign:'center'}}>{fmt(elapsed)}</div><button className="primary" onClick={running?pause:start}>{running?'Ⅱ Pausar':'▶ '+(elapsed?'Retomar':'Iniciar movimento')}</button><button className="secondary" onClick={finishBody}>{body===BODY.length-1?'Ir à respiração →':'Próximo alongamento →'}</button><button className="secondary" onClick={()=>body>0?enterBody(body-1):go('body-intro')}>{body>0?'Alongamento anterior':'Voltar à introdução'}</button></section>}
+{screen==='body-intro'&&<section className="panel" style={{maxWidth:660,margin:'18px auto',textAlign:'center'}}><span className="eyebrow">ETAPA 1 · PREPARAÇÃO CORPORAL</span><h1>Aquecimento corporal</h1><p>Prepare o corpo antes de cantar. São oito movimentos guiados, um de cada vez, com demonstração visual.</p><p>Faça tudo com suavidade, respirando naturalmente. Pare se sentir dor, tontura ou desconforto.</p><button className="primary" onClick={()=>enterBody(0)}>Começar alongamentos →</button>{(data.bodyIndex>0||Boolean(data.bodyTimes?.[0]))&&!data.body&&<button className="secondary" onClick={()=>enterBody(Math.min(BODY.length-1,Math.max(0,data.bodyIndex||0)))}>Continuar de onde parei</button>}</section>}
+{screen==='body'&&<section className="panel body-practice" aria-labelledby="body-title">
+  <div className="body-progress">
+    <span className="eyebrow" role="status">ALONGAMENTO {body+1} DE {BODY.length}</span>
+    <small>{data.bodySteps.length}/{BODY.length} praticados</small>
+  </div>
+  <div className="body-progress-track" aria-hidden="true">
+    {BODY.map((step,i)=><span key={step.image} className={i===body?'current':data.bodySteps.includes(i)?'practiced':undefined}/>)}
+  </div>
+  <div key={movement.image} className="body-movement">
+    <div className="body-picture">
+      <img src={BODY_ASSETS+movement.image} alt={movement.alt} onError={e=>{
+        e.currentTarget.hidden=true;
+        const message=e.currentTarget.nextElementSibling as HTMLElement|null;
+        if(message)message.hidden=false;
+      }}/>
+      <p hidden>Não foi possível carregar a demonstração deste movimento.</p>
+    </div>
+    <h1 id="body-title">{movement.title}</h1>
+    <p>{movement.guidance}</p>
+  </div>
+  <div className="body-timer">
+    <div className="clock" role="timer" aria-label="Tempo de prática">{fmt(elapsed)}</div>
+    <button className="primary" onClick={running?pause:start}>{running?'Ⅱ Pausar':'▶ '+(elapsed?'Retomar':'Iniciar movimento')}</button>
+  </div>
+  <div className="body-navigation">
+    <button className="secondary" onClick={()=>body>0?enterBody(body-1):go('body-intro')}>{body>0?'← Anterior':'← Introdução'}</button>
+    <button className="secondary" onClick={finishBody}>{body===BODY.length-1?'Ir à respiração →':'Próximo →'}</button>
+  </div>
+</section>}
 {screen==='breath'&&<><section className="panel exercise"><img className="scene" src="/foco-verao/minha-voz/breath.webp" alt="Cantora demonstrando saída de ar"/><div><span className="eyebrow">RESPIRAÇÃO · {breath+1} DE 5</span><h1>{BREATH[breath][0]}</h1><p>{BREATH[breath][2]}</p><p className="notice">Se faltar ar ou houver desconforto, interrompa. Não force.</p></div></section><section className="panel transport"><div className="ring large" style={{'--pct':`${target?Math.min(100,elapsed/(target*1000)*100):0}%`} as React.CSSProperties}><strong>{fmt(elapsed)}</strong><small>{target?`Referência: ${target} s`:'Duração livre'}</small></div>{target&&elapsed>=target*1000&&<p role="status">Referência alcançada. Pode concluir agora.</p>}<button className="primary" onClick={running?pause:start}>{running?'Ⅱ Pausar':'▶ '+(elapsed?'Retomar':'Iniciar')}</button><button className="secondary" onClick={finishBreath}>Concluir / próximo →</button><button className="secondary" onClick={()=>breath>0?enterBreath(breath-1):enterBody(BODY.length-1)}>Exercício anterior</button></section></>}
 {(screen==='vocal-list'||screen==='vocal')&&<><section className="panel exercise"><img className="scene" src="/foco-verao/minha-voz/hero.webp" alt="Cantora usando microfone"/><div><span className="eyebrow">AQUECIMENTO VOCAL · {vocal+1} DE {VOCALS.length}</span><h1>{screen==='vocal'?(item.coach?.syllable+' · '+item.coach?.instruction):'Aquecimento vocal'}</h1><p>{screen==='vocal'?item.coach?.hint:'Vocalizes originais da Escola Foco em Canto, com piano e afinador que ouve a voz.'}</p><label htmlFor="preset">Referência vocal provisória (não é diagnóstico)</label><select id="preset" value={data.preset} onChange={e=>persist({preset:e.target.value})}><option value="">Escolha uma região confortável</option>{Object.entries(VOICE_PRESETS).map(([id,p])=><option key={id} value={id}>{p.label} · {midiToBrazilianNoteName(p.tessitura.lowMidi)} a {midiToBrazilianNoteName(p.tessitura.highMidi)}</option>)}</select><small>Se ficar desconfortável, pare ou escolha outra referência. Use fones para o microfone não confundir o piano com sua voz.</small></div></section>{screen==='vocal-list'?<section className="panel list">{VOCALS.map((v,i)=><button key={v.slug} onClick={()=>enterVocal(i)}><i>{data.vocal.includes(v.slug)?'✓':v.coach?.syllable}</i><strong>{v.title}</strong><span>›</span></button>)}<button className="secondary" onClick={()=>go('practice-intro')}>Ir ao meu treino →</button></section>:<section className="panel transport">{item.intro&&<><label>Ouça a demonstração original</label><audio key={item.slug} ref={setDemo} controls preload="metadata" src={item.intro}/></>}{stageDone&&<p role="status">Exercício concluído. Seu tempo real foi registrado.</p>}<button className="primary" disabled={!gen} onClick={startStage}>▶ {stageDone?'Praticar novamente':'Iniciar player guiado'}</button><button className="secondary" onClick={nextVocal}>Próximo exercício →</button><button className="secondary" onClick={()=>vocal>0?enterVocal(vocal-1):enterBreath(BREATH.length-1)}>Exercício anterior</button></section>}</>}
-{screen==='practice-intro'&&<section className="panel exercise"><img className="scene" src="/foco-verao/minha-voz/hero.webp" alt="Estúdio vocal"/><div><span className="eyebrow">MEU MOMENTO DE TREINO</span><h1>Agora é o seu momento de treino!</h1><p>Escolha uma música que você quer desenvolver. Cante no seu ritmo e registre sua prática.</p><button className="primary" onClick={()=>go('repertoire')}>Escolher minha música →</button><button className="secondary" onClick={()=>go('composition')}>Minhas composições</button><button className="secondary" onClick={()=>go('summary')}>Concluir sessão</button></div></section>}
+{screen==='practice-intro'&&<section className="panel exercise"><img className="scene" src="/foco-verao/minha-voz/hero.webp" alt="Estúdio vocal"/><div><span className="eyebrow">MEU MOMENTO DE TREINO</span><h1>Agora é o seu momento de treino!</h1><p>Escolha uma música que você quer desenvolver. Cante no seu ritmo e registre sua prática.</p><button className="primary" onClick={()=>go('repertoire')}>Escolher minha música →</button><button className="secondary" onClick={()=>go('composition')}>Minhas composições</button><button className="secondary" onClick={completeSession}>Concluir sessão</button></div></section>}
 {screen==='repertoire'&&<><section className="panel exercise"><div><span className="eyebrow">MEU REPERTÓRIO</span><h1>Qual música vamos treinar?</h1><p>Cadastre uma música ou pesquise uma referência no YouTube.</p><label htmlFor="song-title">Nome da música</label><input id="song-title" value={songTitle} onChange={e=>setSongTitle(e.target.value)} placeholder="Nome e artista"/><label htmlFor="song-url">Link do YouTube (opcional)</label><input id="song-url" value={songUrl} onChange={e=>setSongUrl(e.target.value)} placeholder="https://..."/><button className="secondary" disabled={!songTitle.trim()} onClick={()=>window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(songTitle),'_blank','noopener,noreferrer')}>Pesquisar no YouTube ↗</button><button className="primary" onClick={addSong}>Salvar e treinar →</button></div></section>{songs.length>0&&<section className="panel list"><h2>Minhas músicas</h2>{songs.map((song,i)=><button key={i} onClick={()=>selectSong(i)}><strong>{song.title}</strong><span>›</span></button>)}</section>}</>}
-{screen==='song'&&<><section className="panel exercise"><div><span className="eyebrow">TREINO PESSOAL</span><h1>{selectedSong?.title||'Minha música'}</h1><p>Pratique com calma, repita os trechos e respeite sua voz.</p>{selectedSong?.url&&<a href={selectedSong.url} target="_blank" rel="noopener noreferrer">Abrir referência no YouTube ↗</a>}<button className="secondary" onClick={()=>go('repertoire')}>Escolher outra música</button></div></section><section className="panel transport"><div className="clock">{fmt(elapsed)}</div><button className="primary" onClick={running?pause:start}>{running?'Ⅱ Pausar':'▶ '+(elapsed?'Retomar':'Iniciar treino')}</button><button className="secondary" onClick={()=>go('summary')}>Concluir treino →</button></section><section className="panel"><h2>Mostrar minha prática ao professor</h2><p>Selecione um vídeo para compartilhar com seu professor. Nenhum vídeo é enviado automaticamente.</p><input type="file" accept="video/*" onChange={e=>setVideo(e.target.files?.[0]||null)}/><button className="secondary" disabled={!video} onClick={shareVideo}>Compartilhar vídeo</button></section></>}
+{screen==='song'&&<><section className="panel exercise"><div><span className="eyebrow">TREINO PESSOAL</span><h1>{selectedSong?.title||'Minha música'}</h1><p>Pratique com calma, repita os trechos e respeite sua voz.</p>{selectedSong?.url&&<a href={selectedSong.url} target="_blank" rel="noopener noreferrer">Abrir referência no YouTube ↗</a>}<button className="secondary" onClick={()=>go('repertoire')}>Escolher outra música</button></div></section><section className="panel transport"><div className="clock">{fmt(elapsed)}</div><button className="primary" onClick={running?pause:start}>{running?'Ⅱ Pausar':'▶ '+(elapsed?'Retomar':'Iniciar treino')}</button><button className="secondary" onClick={completeSession}>Concluir treino →</button></section><section className="panel"><h2>Mostrar minha prática ao professor</h2><p>Selecione um vídeo para compartilhar com seu professor. Nenhum vídeo é enviado automaticamente.</p><input type="file" accept="video/*" onChange={e=>setVideo(e.target.files?.[0]||null)}/><button className="secondary" disabled={!video} onClick={shareVideo}>Compartilhar vídeo</button></section></>}
 {screen==='composition'&&<><section className="panel exercise"><div><span className="eyebrow">CADERNO CRIATIVO · VALENTINA</span><h1>Minhas composições</h1><p>Escreva uma ideia, poema ou letra no seu ritmo. Seu caderno é o mesmo do dashboard neste navegador.</p><label htmlFor="note-title">Título</label><input id="note-title" value={noteTitle} onChange={e=>setNoteTitle(e.target.value)}/><label htmlFor="note-words">Minha ideia</label><textarea id="note-words" rows={6} value={noteWords} onChange={e=>setNoteWords(e.target.value)}/><button className="primary" onClick={saveNote}>Salvar ideia</button><button className="secondary" onClick={()=>{setNoteIndex(-1);setNoteTitle('');setNoteWords('')}}>Nova ideia</button><button className="secondary" onClick={()=>go('practice-intro')}>Voltar ao treino</button></div></section>{notes.length>0&&<section className="panel list"><h2>Minhas ideias salvas</h2>{notes.map((n,i)=><button key={i} onClick={()=>{setNoteIndex(i);setNoteTitle(n.title);setNoteWords(n.words)}}><strong>{n.title}</strong><span>›</span></button>)}</section>}</>}
 {screen==='summary'&&<section className="panel summary"><span className="goldicon">★</span><h1>Minha prática</h1><p>Cada minuto conta. Continue no seu ritmo!</p><div className="ring large" style={{'--pct':`${pct}%`} as React.CSSProperties}><strong>{fmt(shown)}</strong><small>Hoje · meta de 30 min</small></div><p>Tempo nesta jornada: {fmt(session.current)}</p><p>Aquecimento corporal: {data.body?'feito':'a praticar'}</p><p>Respiração: {data.breath.length} de 5</p><p>Vocalizes completos: {data.vocal.length} de {VOCALS.length}</p><button className="primary" onClick={()=>go('home')}>Voltar ao início</button><button className="secondary" onClick={()=>enterVocal(0)}>Praticar novamente</button></section>}
 <footer>Foco Verão · Sua jornada musical</footer></main>}
