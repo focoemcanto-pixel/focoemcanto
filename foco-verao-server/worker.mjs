@@ -1,5 +1,7 @@
+import voiceSource from './voice.txt';
+import { createTrainingState } from './state.mjs';
 // FOCO VERÃO: isolated, authenticated School route. All credentials and roster in Worker secrets.
-const ORIGIN='https://b3de74b6.focoemcanto.pages.dev';
+const ORIGIN='https://df9024b7.focoemcanto.pages.dev';
 const HOST='escola.focoemcanto.com';
 const BASE='/verao';
 const COOKIE='__Secure-fv_session';
@@ -9,14 +11,25 @@ const enc=new TextEncoder(),dec=new TextDecoder();
 const hex=b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const fromHex=s=>Uint8Array.from(s.match(/../g)||[],x=>parseInt(x,16));
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(self), microphone=(self)'};
+const headers={'Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff','Referrer-Policy':'same-origin','X-Frame-Options':'DENY','Permissions-Policy':'camera=(self), microphone=(self)'};
 function response(body,status=200,h={}){return new Response(body,{status,headers:{...headers,...h}})}
 const json=(x,status=200)=>response(JSON.stringify(x),status,{'Content-Type':'application/json; charset=utf-8'});
 function redirect(path,cookie){return response(null,303,{Location:path,...(cookie?{'Set-Cookie':cookie}:{})})}
-function roster(env){const g=JSON.parse(env.GROUP_JSON);if(!Array.isArray(g)||g.length!==2||!g.every(p=>typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.steps)))throw Error('Roster invalid');return g}
+function accounts(env) {
+  const rows = JSON.parse(env.ACCOUNTS_JSON);
+  if (!Array.isArray(rows) || !rows.length) throw Error('Accounts missing');
+  return rows;
+}
+function recordingPrefix(account) {
+  return PREFIX + account + '/';
+}
+const STUDIO_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://images.unsplash.com https://images.pexels.com; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 async function sign(value,env){const key=await crypto.subtle.importKey('raw',fromHex(env.SESSION_KEY),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']);return hex(await crypto.subtle.sign('HMAC',key,enc.encode(value)))}
-async function same(a,b,env){return (await sign(String(a),env))===(await sign(String(b),env))}
-async function session(req,env){const val=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);if(!val||val.length>150)return null;const [role,expiry,nonce,sig]=val.split('.');if(!['student','teacher'].includes(role)||!Number.isFinite(+expiry)||+expiry<Date.now()||+expiry>Date.now()+8*86400000||!(/^[a-f0-9-]{36}$/.test(nonce||''))||!(/^[a-f0-9]{64}$/.test(sig||'')))return null;const key=await crypto.subtle.importKey('raw',fromHex(env.SESSION_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);return await crypto.subtle.verify('HMAC',key,fromHex(sig),enc.encode([role,expiry,nonce].join('.')))?role:null}
+async function same(a, b, env) {
+  const key = await crypto.subtle.importKey('raw', fromHex(env.SESSION_KEY), {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
+  return crypto.subtle.verify('HMAC', key, fromHex(await sign(String(b), env)), enc.encode(a));
+}
+async function session(req,env){const val=(req.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(COOKIE+'='))?.slice(COOKIE.length+1);if(!val||val.length>180)return null;const [role,expiry,nonce,sig]=val.split('.');if(!/^[a-z0-9-]{1,36}$/.test(role||'')||!Number.isFinite(+expiry)||+expiry<Date.now()||+expiry>Date.now()+8*86400000||!(/^[a-f0-9-]{36}$/.test(nonce||''))||!(/^[a-f0-9]{64}$/.test(sig||'')))return null;const key=await crypto.subtle.importKey('raw',fromHex(env.SESSION_KEY),{name:'HMAC',hash:'SHA-256'},false,['verify']);return await crypto.subtle.verify('HMAC',key,fromHex(sig),enc.encode([role,expiry,nonce].join('.')))?role:null}
 async function cookie(role,env){const seconds=role==='teacher'?43200:604800;const v=[role,Date.now()+seconds*1000,crypto.randomUUID()].join('.');return COOKIE+'='+v+'.'+await sign(v,env)+'; Path=/verao; Max-Age='+seconds+'; Secure; HttpOnly; SameSite=Lax'}
 const logoutCookie=COOKIE+'=; Path=/verao; Max-Age=0; Secure; HttpOnly; SameSite=Lax';
 function shell(title,body){return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#092d2b"><title>'+escape(title)+' | Foco Verão</title><style>*{box-sizing:border-box}body{margin:0;background:#071f21;color:#f7edda;font:16px system-ui,sans-serif}main{max-width:720px;margin:auto;padding:24px 16px 40px}header{display:flex;align-items:center;justify-content:space-between;padding:12px 0 25px;color:#f4cd7a;font-weight:800;letter-spacing:.04em}.shell{border:1px solid #cfa95c77;border-radius:24px;overflow:hidden;background:linear-gradient(145deg,#103d37,#092b2d);box-shadow:0 18px 60px #0005}.hero{height:clamp(180px,31vh,290px);background:linear-gradient(0deg,#103d37,transparent 80%),url(/verao/login-art) center 35%/cover}.pad{padding:24px}h1{font:700 clamp(30px,6vw,45px) Georgia,serif;color:#f7d791;margin:8px 0 12px}h2{color:#f7d791}p{line-height:1.5}label{display:block;margin:16px 0 7px;font-weight:600}input,textarea{width:100%;border:1px solid #65928b;background:#092b2b;color:#fff;border-radius:12px;padding:14px;font:inherit}button,.cta{border:0;border-radius:14px;padding:15px 20px;background:#f4cd7a;color:#133c33;font:700 16px system-ui;text-decoration:none;display:inline-block;cursor:pointer}button.primary{width:100%;margin-top:20px;min-height:56px}a{color:#f4cd7a}small{color:#b9d3cb}.item{border:1px solid #65928b55;border-radius:16px;padding:18px;margin:12px 0;background:#123a37}.error{color:#ffd4c5}.row{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}</style></head><body><main><header>☀ FOCO VERÃO <small>ESTÚDIO MUSICAL</small></header>'+body+'</main></body></html>'}
@@ -24,12 +37,215 @@ function login(err='',teacher=false){return response(shell('Entrar','<section cl
 async function cryptKey(env){return crypto.subtle.importKey('raw',fromHex(env.STORAGE_KEY),'AES-GCM',false,['encrypt','decrypt'])}
 async function seal(bytes,env,id){const iv=crypto.getRandomValues(new Uint8Array(12));const encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(id)},await cryptKey(env),bytes));const packed=new Uint8Array(iv.length+encrypted.length);packed.set(iv);packed.set(encrypted,iv.length);return packed}
 async function unseal(buf,env,id){const a=new Uint8Array(buf);return crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(0,12),additionalData:enc.encode(id)},await cryptKey(env),a.slice(12))}
-const validId=id=>/^[0-9a-f-]{36}$/.test(id||'');
-async function readMeta(env,id){if(!validId(id))return null;const obj=await env.MEDIA.get(PREFIX+id+'.meta');if(!obj)return null;return JSON.parse(dec.decode(await unseal(await obj.arrayBuffer(),env,id+'.meta')))}
-async function writeMeta(env,m){await env.MEDIA.put(PREFIX+m.id+'.meta',await seal(enc.encode(JSON.stringify(m)),env,m.id+'.meta'),{httpMetadata:{contentType:'application/octet-stream'}})}
-async function allMeta(env){let cursor,items=[];do{const res=await env.MEDIA.list({prefix:PREFIX,limit:100,cursor});for(const x of res.objects){if(x.key.endsWith('.meta')){const id=x.key.slice(PREFIX.length,-5);try{const m=await readMeta(env,id);if(m)items.push(m)}catch{}}}cursor=res.truncated?res.cursor:undefined}while(cursor&&items.length<100);return items.sort((a,b)=>b.at.localeCompare(a.at))}
+const training = createTrainingState({ response, json, seal, unseal, enc, dec });
+const validId = id => /^[0-9a-f-]{36}$/.test(id || '');
+async function readMeta(env, account, id) {
+  if (!validId(id)) return null;
+  const key = recordingPrefix(account) + id + '.meta';
+  const obj = await env.MEDIA.get(key);
+  if (!obj) return null;
+  return JSON.parse(dec.decode(await unseal(await obj.arrayBuffer(), env, key)));
+}
+async function writeMeta(env, account, metadata) {
+  const key = recordingPrefix(account) + metadata.id + '.meta';
+  await env.MEDIA.put(key, await seal(enc.encode(JSON.stringify(metadata)), env, key));
+}
+async function allMeta(env, account) {
+  const prefix = recordingPrefix(account);
+  let cursor;
+  const items = [];
+  do {
+    const result = await env.MEDIA.list({ prefix, limit: 100, cursor });
+    const batch = await Promise.all(result.objects.filter(obj => obj.key.endsWith('.meta')).map(
+      obj => readMeta(env, account, obj.key.slice(prefix.length, -5))
+    ));
+    items.push(...batch.filter(Boolean));
+    cursor = result.truncated ? result.cursor : undefined;
+  } while (cursor);
+  return items.sort((a, b) => b.at.localeCompare(a.at));
+}
 const TYPES={video:{'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/m4v':'m4v','video/x-m4v':'m4v'},audio:{'audio/mp4':'m4a','audio/x-m4a':'m4a','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/aac':'aac','audio/webm':'webm','audio/ogg':'ogg'}};
-async function deliver(req,env,group){const len=Number(req.headers.get('content-length')||0);if(len>LIMIT+65536)return json({error:'Arquivo maior que 20 MB.'},413);if(!req.headers.get('content-type')?.startsWith('multipart/form-data;'))return json({error:'Envio inválido.'},400);let f;try{f=await req.formData()}catch{return json({error:'Arquivo inválido.'},400)}const file=f.get('file'),person=String(f.get('person')||''),kind=String(f.get('kind')||''),song=String(f.get('song')||'').trim().slice(0,200),note=String(f.get('note')||'').trim().slice(0,1000);if(!group.some(p=>p.id===person)||!song||!(file instanceof File)||!file.size||file.size>LIMIT||!TYPES[kind])return json({error:'Selecione uma música e um arquivo de até 20 MB.'},400);let mime=file.type.toLowerCase().split(';')[0];if(!TYPES[kind][mime]){const ext=file.name.split('.').pop()?.toLowerCase();mime=Object.keys(TYPES[kind]).find(k=>TYPES[kind][k]===ext)||''}if(!TYPES[kind][mime])return json({error:'Formato de gravação não aceito.'},415);const existing=await allMeta(env);if(existing.length>=80)return json({error:'Limite de entregas atingido. Fale com o professor.'},429);const id=crypto.randomUUID(),m={id,person,kind,song,note,at:new Date().toISOString(),size:file.size,mime,ext:TYPES[kind][mime],feedback:''};await env.MEDIA.put(PREFIX+id+'.bin',await seal(await file.arrayBuffer(),env,id+'.bin'),{httpMetadata:{contentType:'application/octet-stream'}});try{await writeMeta(env,m)}catch(e){await env.MEDIA.delete(PREFIX+id+'.bin');throw e}return json({id,received:true},201)}
-async function teacherPage(env,group){const records=await allMeta(env);const rows=records.map(m=>'<article class="item"><div class="row"><strong>'+escape(group.find(p=>p.id===m.person)?.name)+' · '+escape(m.song)+'</strong><small>'+escape(m.kind==='video'?'Vídeo':'Áudio')+' · '+escape(new Date(m.at).toLocaleString('pt-BR',{timeZone:'America/Bahia'}))+'</small></div><p>'+escape(m.note||'Sem observações')+'</p><a class="cta" href="/verao/professor/gravar/'+escape(m.id)+'">Baixar gravação</a><form method="post" action="/verao/professor/feedback"><input type="hidden" name="id" value="'+escape(m.id)+'"><label>Feedback do professor</label><textarea name="feedback" rows="3" maxlength="4000" required>'+escape(m.feedback)+'</textarea><button type="submit">Salvar feedback</button></form></article>').join('');return response(shell('Professor','<div class="row"><h1>Minhas entregas</h1><form method="post" action="/verao/sair"><button>Sair</button></form></div><p>Dani e Nakane · '+records.length+' gravações</p>'+(rows||'<section class="item">Nenhuma gravação recebida ainda.</section>')),200,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})}
-async function proxy(req,env,group){const url=new URL(req.url),sub=url.pathname.slice(BASE.length);if(!sub.startsWith('/')||sub.includes('..')||sub.includes('\\'))return response('Não encontrado',404);const upstream=new URL('/foco-verao'+sub,ORIGIN);upstream.search=url.search;const h=new Headers();if(req.headers.has('Range'))h.set('Range',req.headers.get('Range'));const result=await fetch(upstream,{headers:h,redirect:'follow'});if(!result.ok&&result.status!==206)return response('Conteúdo indisponível',result.status);const mime=result.headers.get('content-type')||'application/octet-stream';const outputHeaders={...headers,'Content-Type':mime};for(const key of ['Content-Range','Accept-Ranges'])if(result.headers.has(key))outputHeaders[key]=result.headers.get(key);if(/text\/html|javascript|text\/css/.test(mime)){let text=await result.text();text=text.replaceAll('/foco-verao/','/verao/');if(mime.includes('text/html')){const safe=JSON.stringify(group).replace(/</g,'\\u003c');const inject='<script>try{const g='+safe+';sessionStorage.setItem("fv-preview-group-v1",JSON.stringify(g));sessionStorage.setItem("fv-preview-vocal-profile-v1",JSON.stringify(g[0]));const u=new URL(location.href);u.hash="";u.searchParams.delete("professor");history.replaceState(null,"",u.pathname+u.search)}catch(e){}</script>';text=text.replace(/<script(?=[ >])/i,inject+'<script');if(!text.includes('fv-preview-group-v1'))return response('Não foi possível carregar o estúdio',503);if(sub==='/'||sub==='/index.html'){text=text.replace('<div class="premium-actions">','<div class="premium-actions"><form method="post" action="/verao/sair"><button type="submit" aria-label="Sair" style="font-size:12px;background:#173e39;border:1px solid #cfa95c55;border-radius:12px;min-height:36px;padding:6px 10px">Sair</button></form>')}}return response(text,result.status,outputHeaders)}return response(result.body,result.status,outputHeaders)}
-export default{async fetch(req,env){try{const u=new URL(req.url),p=u.pathname;if(u.hostname!==HOST||!(p===BASE||p.startsWith(BASE+'/')))return response('Não encontrado',404);if(req.method!=='GET'&&req.method!=='HEAD'&&req.method!=='POST')return response('Método não permitido',405);if(req.method==='POST'&&req.headers.get('Origin')!=='https://'+HOST)return response('Origem inválida',403);if(p===BASE+'/login-art'&&req.method==='GET'){const r=await fetch(ORIGIN+'/foco-verao/minha-voz/hero.webp');return response(r.body,r.status,{'Content-Type':'image/webp'})}const role=await session(req,env);if(p===BASE+'/login'&&req.method==='POST'){if(Number(req.headers.get('content-length')||0)>4096)return response('Dados inválidos',400);const f=await req.formData(),user=String(f.get('user')||'').trim().toLowerCase(),pass=String(f.get('password')||''),area=f.get('area')==='teacher'?'teacher':'student';const goodUser=area==='teacher'?user==='professor':user==='daninakane';const goodPass=pass.length<=128&&await same(pass,area==='teacher'?env.TEACHER_PASSWORD:env.STUDENT_PASSWORD,env);if(!goodUser||!goodPass)return login('Login ou senha incorretos.',area==='teacher');return redirect(area==='teacher'?BASE+'/professor':BASE+'/',await cookie(area,env))}if(p===BASE+'/sair'&&req.method==='POST')return redirect(BASE,logoutCookie);if(p===BASE+'/professor'&&!role)return login('',true);if(!role){if(p.startsWith(BASE+'/api/')||p.startsWith(BASE+'/professor/'))return json({error:'Faça login novamente.'},401);return login()}const group=roster(env);if(p===BASE)return redirect(role==='teacher'?BASE+'/professor':BASE+'/');if(p===BASE+'/professor'&&role==='teacher')return teacherPage(env,group);if(p===BASE+'/professor/feedback'&&req.method==='POST'&&role==='teacher'){const f=await req.formData(),m=await readMeta(env,String(f.get('id')||'')),fb=String(f.get('feedback')||'').trim();if(!m||!fb||fb.length>4000)return response('Feedback inválido',400);m.feedback=fb;await writeMeta(env,m);return redirect(BASE+'/professor')}if(p.startsWith(BASE+'/professor/gravar/')&&role==='teacher'){const id=p.split('/').pop(),m=await readMeta(env,id);if(!m)return response('Não encontrado',404);const o=await env.MEDIA.get(PREFIX+id+'.bin');if(!o)return response('Não encontrado',404);const bytes=await unseal(await o.arrayBuffer(),env,id+'.bin');return response(bytes,200,{'Content-Type':m.mime,'Content-Disposition':'attachment; filename="treino-'+id+'.'+m.ext+'"'})}if(p.startsWith(BASE+'/professor'))return response('Acesso restrito',403);if(role!=='student')return redirect(BASE+'/professor');if(p===BASE+'/api/entregas'){if(req.method==='POST')return deliver(req,env,group);const person=u.searchParams.get('person');if(!group.some(x=>x.id===person))return json({error:'Área inválida'},400);return json({items:(await allMeta(env)).filter(m=>m.person===person).map(({id,kind,song,at,feedback})=>({id,kind,song,at,feedback}))})}if(p.startsWith(BASE+'/api/'))return json({error:'Não encontrado'},404);if(req.method!=='GET'&&req.method!=='HEAD')return response('Método não permitido',405);return proxy(req,env,group)}catch(e){console.error('FOCO VERÃO request failed',e?.name||'Error');return response('Não foi possível concluir. Tente novamente.',503)}}};
+async function deliver(req,env,account,group){const len=Number(req.headers.get('content-length')||0);if(len>LIMIT+65536)return json({error:'Arquivo maior que 20 MB.'},413);if(!req.headers.get('content-type')?.startsWith('multipart/form-data;'))return json({error:'Envio inválido.'},400);let f;try{f=await boundedForm(req,LIMIT+65536)}catch{return json({error:'Arquivo inválido.'},400)}const file=f.get('file'),person=String(f.get('person')||''),kind=String(f.get('kind')||''),song=String(f.get('song')||'').trim().slice(0,200),note=String(f.get('note')||'').trim().slice(0,1000);if(!group.some(p=>p.id===person)||!song||!(file instanceof File)||!file.size||file.size>LIMIT||!TYPES[kind])return json({error:'Selecione uma música e um arquivo de até 20 MB.'},400);let mime=file.type.toLowerCase().split(';')[0];if(!TYPES[kind][mime]){const ext=file.name.split('.').pop()?.toLowerCase();mime=Object.keys(TYPES[kind]).find(k=>TYPES[kind][k]===ext)||''}if(!TYPES[kind][mime])return json({error:'Formato de gravação não aceito.'},415);const existing=await allMeta(env,account);if(existing.length>=80)return json({error:'Limite de entregas atingido. Fale com o professor.'},429);const id=crypto.randomUUID(),m={id,person,kind,song,note,at:new Date().toISOString(),size:file.size,mime,ext:TYPES[kind][mime],feedback:''};const key=recordingPrefix(account)+id+'.bin';await env.MEDIA.put(key,await seal(await file.arrayBuffer(),env,key));try{await writeMeta(env,account,m)}catch(e){await env.MEDIA.delete(key);throw e}return json({id,received:true},201)}
+async function teacherPage(env, selected, accounts) {
+  const { id: account, group } = selected;
+  const records = await allMeta(env, account);
+  const accountQuery = '?turma=' + encodeURIComponent(account);
+  const rows = records.map(record => {
+    const name = group.find(person => person.id === record.person)?.name;
+    const date = new Date(record.at).toLocaleString('pt-BR', { timeZone: 'America/Bahia' });
+    return '<article class="item"><div class="row"><strong>' + escape(name) + ' · ' +
+      escape(record.song) + '</strong><small>' + (record.kind === 'video' ? 'Vídeo' : 'Áudio') +
+      ' · ' + escape(date) + '</small></div><p>' + escape(record.note || 'Sem observações') +
+      '</p><a class="cta" href="/verao/professor/gravar/' + escape(record.id) + accountQuery +
+      '">Baixar gravação</a><form method="post" action="/verao/professor/feedback' + accountQuery +
+      '"><input type="hidden" name="id" value="' + escape(record.id) +
+      '"><label for="fb-' + escape(record.id) + '">Feedback do professor</label><textarea id="fb-' + escape(record.id) +
+      '" name="feedback" rows="3" maxlength="4000" required>' + escape(record.feedback) +
+      '</textarea><button type="submit">Salvar feedback</button></form></article>';
+  }).join('');
+  const switcher = accounts.length > 1 ? '<nav class="row" aria-label="Alunos">' +
+    accounts.map(row => '<a href="/verao/professor?turma=' + encodeURIComponent(row.id) +
+      '"' + (row.id === account ? ' aria-current="page"' : '') + '>' +
+      escape(row.group.map(person => person.name).join(' e ')) + '</a>').join('') + '</nav>' : '';
+  const body = '<div class="row"><h1>Minhas entregas</h1><form method="post" action="/verao/sair">' +
+    '<button>Sair</button></form></div>' + switcher + '<p>' +
+    escape(group.map(person => person.name).join(' e ')) + ' · ' + records.length + ' gravações</p>' +
+    (rows || '<section class="item">Nenhuma gravação recebida ainda.</section>');
+  return response(shell('Professor', body), 200, {
+    'Content-Type': 'text/html; charset=utf-8',
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+  });
+}
+async function boundedForm(req, max) {
+  if (!req.body) throw Error('Missing form');
+  let received = 0;
+  const stream = req.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.length;
+      if (received > max) throw Error('Form too large');
+      controller.enqueue(chunk);
+    }
+  }));
+  return new Response(stream, { headers: { 'Content-Type': req.headers.get('Content-Type') } }).formData();
+}
+
+function scriptJSON(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+async function proxy(req, env, account, group) {
+  const url = new URL(req.url);
+  const sub = url.pathname.slice(BASE.length);
+  const dashboard = sub === '/' || sub === '/index.html';
+  const voice = sub === '/minha-voz/' || sub === '/minha-voz/index.html';
+  if (sub === '/minha-voz') return redirect(BASE + '/minha-voz/' + url.search);
+  if (sub === '/minha-voz/voice.js') return response(voiceSource.replaceAll('/foco-verao/', '/verao/'),
+    200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+  const allowedAsset = /^\/minha-voz\/(?:voice\.css|voice-capture-worklet\.js|[a-z-]+\.webp|alongamentos\/[a-z0-9-]+\.webp|audio\/[a-z0-9-]+\/[a-zA-Z0-9_.-]+)$/.test(sub);
+  if (!dashboard && !voice && !allowedAsset) return response('Não encontrado',404);
+  const upstream = new URL('/foco-verao' + sub.replace(/index\.html$/, ''), ORIGIN);
+  const headersIn = new Headers();
+  if (req.headers.has('Range')) headersIn.set('Range', req.headers.get('Range'));
+  const result = await fetch(upstream, { headers: headersIn, redirect: 'error' });
+  if (!result.ok) return response('Conteúdo indisponível', result.status);
+  const mime = result.headers.get('Content-Type') || 'application/octet-stream';
+  const headersOut = { 'Content-Type': mime };
+  if (dashboard || voice) {
+    if (!mime.includes('text/html')) return response('Estúdio indisponível', 503);
+    if (req.method === 'HEAD') return response(null, 200, headersOut);
+    const state = await training.load(env, account, group, url.searchParams.get('person'), dashboard);
+    const inject = '<script>window.focoVeraoState=' + scriptJSON(state) + ';' +
+      'window.focoVeraoGroup=' + scriptJSON(group) + ';' +
+      'addEventListener("pageshow",event=>{if(event.persisted)location.reload()});' +
+      'const fvUrl=new URL(location.href);fvUrl.hash="";fvUrl.searchParams.delete("professor");' +
+      'history.replaceState(null,"",fvUrl.pathname+fvUrl.search);</script>';
+    let html = (await result.text()).replaceAll('/foco-verao/', '/verao/').replace('g.length>=2&&g.length<=6', 'g.length>=1&&g.length<=6');
+    if (!/<script(?=[ >])/i.test(html)) return response('Estúdio indisponível', 503);
+    html = html.replace(/<script(?=[ >])/i, () => inject + '<script');
+    if (dashboard) {
+      html = html.replace('function readPreviewProfile(){', 'function readPreviewProfile(){if(window.focoVeraoGroup)return window.focoVeraoGroup[0];')
+        .replace('function readPreviewGroup(){', 'function readPreviewGroup(){if(window.focoVeraoGroup)return window.focoVeraoGroup;');
+      html = html.replace('<div class="premium-actions">','<div class="premium-actions"><form method="post" action="/verao/sair"><button type="submit" aria-label="Sair" style="border-radius:12px;width:auto;padding:6px 10px">Sair</button></form>');
+      html = html.replace(/function voiceTime\(date\)\{[^\n]+/, () =>
+        'function voiceTime(date){const d=date.toLocaleDateString("pt-BR",{timeZone:"America/Bahia"});' +
+        'return Object.entries(window.focoVeraoState).filter(([k])=>k.endsWith(":fv-voice-time:"+d))' +
+        '.reduce((n,[,entry])=>n+(Number(entry.value)||0),0)}');
+      html = html.replace("+'! 👋'", "+'!'");
+    }
+    return response(html, 200, { ...headersOut, 'Content-Security-Policy': STUDIO_CSP });
+  }
+  for (const name of ['Content-Range','Accept-Ranges','Content-Length']) {
+    if (result.headers.has(name)) headersOut[name] = result.headers.get(name);
+  }
+  return response(req.method === 'HEAD' ? null : result.body, result.status, headersOut);
+}
+
+export default {
+  async fetch(req, env) {
+    try {
+      const url = new URL(req.url), path = url.pathname;
+      if (url.hostname !== HOST || !(path === BASE || path.startsWith(BASE + '/'))) {
+        return response('Não encontrado', 404);
+      }
+      const post = req.method === 'POST';
+      if (!post && req.method !== 'GET' && req.method !== 'HEAD') return response(null, 405);
+      if (post) {
+        const origin = req.headers.get('Origin');
+        const sameOriginNavigation = (!origin || origin === 'null') &&
+          req.headers.get('Sec-Fetch-Site') === 'same-origin';
+        if (origin !== 'https://' + HOST && !sameOriginNavigation) return response('Origem inválida', 403);
+      }
+      if (path === BASE + '/login-art' && !post) {
+        const image = await fetch(ORIGIN + '/foco-verao/minha-voz/hero.webp');
+        return response(req.method === 'HEAD' ? null : image.body, image.status, {'Content-Type':'image/webp'});
+      }
+      const rows = accounts(env);
+      if (path === BASE + '/login' && post) {
+        const { success } = await env.LOGIN_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'local' });
+        if (!success) return response('Aguarde um minuto e tente novamente.', 429);
+        let form;
+        try { form = await boundedForm(req, 4096); } catch { return response('Dados inválidos',400); }
+        const user = String(form.get('user') || '').trim().toLowerCase();
+        const pass = String(form.get('password') || '');
+        const teacher = form.get('area') === 'teacher';
+        const row = teacher ? null : rows.find(item => item.user === user);
+        const candidate = teacher ? env.TEACHER_PASSWORD : row?.password || env.TEACHER_PASSWORD;
+        const valid = pass.length <= 128 && await same(pass, candidate, env);
+        if (!valid || (teacher ? user !== 'professor' : !row)) return login('Login ou senha incorretos.', teacher);
+        return redirect(teacher ? BASE + '/professor' : BASE + '/', await cookie(teacher ? 'teacher' : row.id, env));
+      }
+      const role = await session(req,env);
+      const row = rows.find(item => item.id === role);
+      if (path === BASE + '/sair' && post) return redirect(BASE,logoutCookie);
+      if (role !== 'teacher' && !row) {
+        if (path.startsWith(BASE + '/api/') || path.startsWith(BASE + '/professor/')) {
+          return json({error:'Faça login novamente.'},401);
+        }
+        return login('',path === BASE + '/professor');
+      }
+      if (role === 'teacher') {
+        const selected = rows.find(item => item.id === url.searchParams.get('turma')) || rows[0];
+        const account = selected.id;
+        if (!post && path === BASE + '/professor') return teacherPage(env,selected,rows);
+        if (post && path === BASE + '/professor/feedback') {
+          const form = await boundedForm(req,16_384);
+          const metadata = await readMeta(env,account,String(form.get('id') || ''));
+          const feedback = String(form.get('feedback') || '').trim();
+          if (!metadata || !feedback || feedback.length > 4000) return response('Feedback inválido',400);
+          await writeMeta(env,account,{...metadata,feedback});
+          return redirect(BASE + '/professor?turma=' + account);
+        }
+        if (!post && path.startsWith(BASE + '/professor/gravar/')) {
+          const id = path.split('/').pop(), metadata = await readMeta(env,account,id);
+          if (!metadata) return response('Não encontrado',404);
+          const key = recordingPrefix(account) + id + '.bin';
+          const object = await env.MEDIA.get(key);
+          if (!object) return response('Não encontrado',404);
+          return response(req.method === 'HEAD' ? null : await unseal(await object.arrayBuffer(),env,key),200,{
+            'Content-Type':metadata.mime,
+            'Content-Disposition':'attachment; filename="treino-'+id+'.'+metadata.ext+'"'
+          });
+        }
+        return redirect(BASE + '/professor');
+      }
+      if (path === BASE) return redirect(BASE + '/');
+      if (path.startsWith(BASE + '/professor')) return response('Acesso restrito',403);
+      const { id: account, group } = row;
+      if (path === BASE + '/api/progresso' && post) return training.save(req,env,account,group);
+      if (path === BASE + '/api/entregas') {
+        if (post) return deliver(req,env,account,group);
+        const person = url.searchParams.get('person');
+        if (!group.some(member => member.id === person)) return json({error:'Área inválida'},400);
+        const items = (await allMeta(env,account)).filter(item => item.person === person)
+          .map(({id,kind,song,at,feedback}) => ({id,kind,song,at,feedback}));
+        return json({ items });
+      }
+      if (path.startsWith(BASE + '/api/')) return json({error:'Não encontrado'},404);
+      if (post) return response(null,405);
+      return proxy(req,env,account,group);
+    } catch (error) {
+      console.error('FOCO VERÃO request failed',error?.name || 'Error');
+      return response('Não foi possível concluir. Tente novamente.',503);
+    }
+  },
+};
