@@ -1,17 +1,19 @@
-import { MODULES, defaultPlan, validUser } from './accounts.mjs';
+import { MODULES, defaultPlan, validUser, hasPassword } from './accounts.mjs';
 
-export function passwordForm(escape, type, error = '') {
+export function passwordForm(type) {
   const recovery = type === 'recovery';
-  return '<section class="shell"><div class="pad"><h1>' + (recovery ? 'Recuperar senha' : 'Primeiro acesso') +
-    '</h1><p>' + (recovery ? 'Peça um código de recuperação ao professor.' : 'Use o código temporário que recebeu do professor.') +
-    '</p>' + (error ? '<p class="error" role="alert">' + escape(error) + '</p>' : '') +
-    '<form method="post" action="/verao/' + (recovery ? 'recuperar' : 'ativar') + '">' +
-    '<label for="user">Login</label><input required id="user" name="user" autocomplete="username" autocapitalize="none" maxlength="24">' +
-    '<label for="code">Código temporário</label><input required id="code" name="code" autocomplete="one-time-code" autocapitalize="characters" maxlength="24">' +
+  return '<section class="shell"><div class="hero"></div><div class="pad">' +
+    '<small>MEU ESTÚDIO DE FÉRIAS</small><h1>' + (recovery ? 'Recuperar senha' : 'Primeiro acesso') +
+    '</h1><p>Informe o login que você recebeu do professor.</p>' +
+    '<form id="invite-form" data-type="' + type + '" hidden autocomplete="on">' +
+    '<label for="user">Login</label><input required id="user" name="user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="24">' +
+    '<fieldset id="invite-passwords" hidden disabled><legend>Crie sua senha</legend>' +
     '<label for="password">Nova senha</label><input required id="password" name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password">' +
     '<small>Use pelo menos 8 caracteres.</small><label for="again">Confirme a senha</label>' +
-    '<input required id="again" name="again" type="password" minlength="8" maxlength="128" autocomplete="new-password">' +
-    '<button class="primary">Salvar senha e entrar</button></form><p><a href="/verao">Voltar ao login</a></p></div></section>';
+    '<input required id="again" name="again" type="password" minlength="8" maxlength="128" autocomplete="new-password"></fieldset>' +
+    '<button class="primary" id="invite-submit">Continuar</button></form>' +
+    '<p id="invite-status" role="status" aria-live="polite">Abra o link individual do professor para continuar.</p>' +
+    '<p><a href="/verao">Voltar ao login</a></p></div></section><script src="/verao/acesso.js" defer></script>';
 }
 
 function fields(escape, group, plan) {
@@ -55,27 +57,31 @@ export function teacherPeople(escape, row, names, notice = '', challenge = null)
     rows + '</select> <button>Ver entregas</button></form>';
   const url = '/verao/professor/alunos';
   if (notice || challenge) {
-    const title = challenge?.type === 'activation' ? 'Código para o primeiro acesso' : 'Código de recuperação';
+    const activation = challenge?.type === 'activation';
+    const title = activation ? 'Link de primeiro acesso' : 'Link de recuperação';
+    const href = challenge ? 'https://escola.focoemcanto.com/verao/' + (activation ? 'ativar' : 'recuperar') +
+      '#convite=' + challenge.token : '';
     const content = challenge ? '<h2>' + title + '</h2><p>Login <strong>' + escape(row.user) + '</strong></p>' +
-      '<p>Código <strong class="access-code">' + escape(challenge.code) + '</strong></p><p>Válido até ' +
+      '<p><a class="cta" id="individual-link" href="' + escape(href) + '">Abrir link individual</a></p>' +
+      '<p class="access-code">' + escape(href) + '</p><p>Válido até ' +
       escape(new Date(challenge.expires).toLocaleString('pt-BR', { timeZone: 'America/Bahia' })) +
-      ', horário da Bahia. Envie o código em particular. Ele funciona uma única vez.</p>' +
-      '<p><a href="/verao/' + (challenge.type === 'activation' ? 'ativar' : 'recuperar') + '">Página do aluno</a></p>' : '<p role="status">' + escape(notice) + '</p>';
+      ', horário da Bahia. Envie o link e o login em particular. O link serve para definir a senha uma vez.</p>' :
+      '<p role="status">' + escape(notice) + '</p>';
     return '<section class="item">' + content + '<p><a href="/verao/professor' + (row ? '?aluno=' + encodeURIComponent(row.user) : '') + '">Voltar às entregas</a></p></section>';
   }
   const accessState = row ? '<p><strong>Situação do acesso</strong> · ' +
-    (row.credential || row.password ? 'Ativado' : 'Aguardando primeiro acesso') + '</p>' : '';
+    (hasPassword(row) ? 'Ativado' : 'Aguardando primeiro acesso') + '</p>' : '';
   return '<section class="item"><h2>Alunos</h2>' + accessState + select + '<details><summary>Pré-cadastrar aluno</summary>' +
     '<form method="post" action="' + url + '/criar"><label for="new-user">Login do aluno</label>' +
     '<input id="new-user" name="user" required pattern="[a-z0-9](?:[a-z0-9]|-){2,23}" maxlength="24" autocapitalize="none">' +
     '<small>Use de 3 a 24 caracteres, entre letras minúsculas, números e hífen.</small>' +
     fields(escape, [{}], defaultPlan()).replace(/(id|for)="(minutes|days|name0|focus0|steps0|vocalize0|artists0|keyboard0|tasks0|songs0)"/g, '$1="new-$2"') +
-    '<button class="primary">Cadastrar e gerar código</button></form></details>' +
+    '<button class="primary">Cadastrar e gerar link</button></form></details>' +
     (row ? '<details><summary>Personalizar ' + escape(row.group.map(person => person.name).join(' e ')) + '</summary>' +
       '<form method="post" action="' + url + '/editar"><input type="hidden" name="user" value="' + escape(row.user) + '">' +
       fields(escape, row.group, row.plan || defaultPlan()) + '<button class="primary">Salvar personalização</button></form></details>' +
-      '<form method="post" action="' + url + '/codigo"><input type="hidden" name="user" value="' + escape(row.user) + '">' +
-      '<button class="secondary">Gerar código de acesso ou recuperação</button></form>' : '') + '</section>';
+      '<form method="post" action="' + url + '/convite"><input type="hidden" name="user" value="' + escape(row.user) + '">' +
+      '<button class="secondary">Gerar link de acesso ou recuperação</button></form>' : '') + '</section>';
 }
 
 function parseRepertoire(raw) {

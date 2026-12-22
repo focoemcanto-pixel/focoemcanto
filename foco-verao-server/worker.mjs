@@ -1,3 +1,4 @@
+import accessSource from './access.txt';
 import keyboardSource from './keyboard.txt';
 import { createAccounts, defaultPlan, MODULES } from './accounts.mjs';
 import { teacherPeople, readPeopleForm, passwordForm } from './people-ui.mjs';
@@ -288,9 +289,9 @@ async function teacherAction(req, env, rows, path) {
       const input = readPeopleForm(form, row);
       if (!await people.update(env, rows, user, input)) throw Error('O cadastro foi atualizado. Abra novamente para editar.');
       return redirect(BASE + '/professor?aluno=' + encodeURIComponent(user));
-    } else if (path.endsWith('/codigo') && row) {
+    } else if (path.endsWith('/convite') && row) {
       challenge = await people.reissue(env, rows, user);
-      if (!challenge) throw Error('Não foi possível gerar o código. Tente novamente.');
+      if (!challenge) throw Error('Não foi possível gerar o link. Tente novamente.');
     } else {
       throw Error('Acesso não encontrado.');
     }
@@ -300,23 +301,39 @@ async function teacherAction(req, env, rows, path) {
   return response(shell('Alunos', teacherPeople(escape, row, [], notice, challenge)), notice ? 400 : 200, PAGE_HEADERS);
 }
 
-async function credentialPage(req, env, post, recovery) {
-  const type = recovery ? 'recovery' : 'activation';
-  const render = (error = '', status = 200) => response(
-    shell(recovery ? 'Recuperar senha' : 'Primeiro acesso', passwordForm(escape, type, error)), status, PAGE_HEADERS);
-  if (!post) return render();
-  const { success } = await env.LOGIN_LIMIT.limit({ key: 'credential:' + (req.headers.get('CF-Connecting-IP') || 'local') });
-  if (!success) return render('Aguarde um minuto e tente novamente.', 429);
-  let form;
-  try { form = await boundedForm(req, 4096); } catch { return render('Confira os dados e tente novamente.', 400); }
-  const user = String(form.get('user') || '').trim().toLowerCase();
-  const password = String(form.get('password') || '');
-  if (password !== form.get('again') || password.length < 8 || password.length > 128) {
-    return render('Confirme a nova senha usando de 8 a 128 caracteres.', 400);
+function credentialPage(recovery) {
+  return response(shell(recovery ? 'Recuperar senha' : 'Primeiro acesso',
+    passwordForm(recovery ? 'recovery' : 'activation')), 200, {
+    ...PAGE_HEADERS,
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+  });
+}
+
+async function credentialAction(req, env, rows, save) {
+  const { success } = await env.LOGIN_LIMIT.limit({
+    key: 'invite:' + (req.headers.get('CF-Connecting-IP') || 'local'),
+  });
+  if (!success) return json({ error: 'Aguarde um minuto e tente novamente.' }, 429);
+  if (!req.headers.get('Content-Type')?.startsWith('application/json')) return response(null, 415);
+  let input;
+  try { input = await boundedJson(req, 4096); } catch { return json({ error: 'Confira os dados e tente novamente.' }, 400); }
+  if (!input || typeof input.user !== 'string') return json({ error: 'Confira o login e tente novamente.' }, 400);
+  const user = input.user.trim().toLowerCase();
+  const invalid = 'Confira o login e o link individual. Se já definiu a senha, entre pelo login.';
+  if (!save) {
+    return await people.invitation(env, rows, user, input.token, input.type) ?
+      json({ verified: true }) : json({ error: invalid }, 400);
   }
-  const row = await people.redeem(env, user, String(form.get('code') || ''), password);
-  if (!row) return render('Código inválido, vencido ou já utilizado. Peça um novo ao professor.', 400);
-  return redirect(BASE + '/', await cookie(row.id, env, row.generation));
+  if (typeof input.password !== 'string' || input.password.length < 8 || input.password.length > 128) {
+    return json({ error: 'Escolha uma senha de 8 a 128 caracteres.' }, 400);
+  }
+  const row = await people.redeem(env, rows, user, input.token, input.type, input.password);
+  if (!row) return json({ error: invalid }, 400);
+  return response(JSON.stringify({ saved: true }), 200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Set-Cookie': await cookie(row.id, env, row.generation),
+  });
 }
 export default {
   async fetch(req, env) {
@@ -342,9 +359,15 @@ export default {
         const image = await fetch(ORIGIN + '/foco-verao/minha-voz/hero.webp');
         return response(req.method === 'HEAD' ? null : image.body, image.status, {'Content-Type':'image/webp'});
       }
+      if (!post && path === BASE + '/acesso.js') {
+        return response(accessSource, 200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      }
       const rows = accounts(env);
       if (path === BASE + '/ativar' || path === BASE + '/recuperar') {
-        return await credentialPage(req, env, post, path.endsWith('/recuperar'));
+        return post ? response(null, 405) : credentialPage(path.endsWith('/recuperar'));
+      }
+      if (post && /^\/verao\/convite\/(validar|salvar)$/.test(path)) {
+        return await credentialAction(req, env, rows, path.endsWith('/salvar'));
       }
       if (path === BASE + '/login' && post) {
         const { success } = await env.LOGIN_LIMIT.limit({ key: req.headers.get('CF-Connecting-IP') || 'local' });
@@ -357,7 +380,7 @@ export default {
         const row = teacher ? null : await people.byUser(env, rows, user);
         const valid = teacher ? user === 'professor' && pass.length <= 128 && await same(pass, env.TEACHER_PASSWORD, env)
           : await people.authenticate(env, row, pass);
-        if (!valid) return login('Login ou senha incorretos.', teacher);
+        if (!valid) return login(teacher ? 'Login ou senha incorretos.' : 'Confira o login e a senha. Se for seu primeiro acesso, abra o link individual enviado pelo professor.', teacher);
         return redirect(teacher ? BASE + '/professor' : BASE + '/', await cookie(teacher ? 'teacher' : row.id, env, row?.generation));
       }
       const token = await session(req, env);
@@ -382,7 +405,7 @@ export default {
           await env.MEDIA.put('materials/duas-maozinhas/' + name, await req.arrayBuffer(), { httpMetadata: { contentType: type } });
           return response(null, 204);
         }
-        if (post && /^\/verao\/professor\/alunos\/(criar|editar|codigo)$/.test(path)) {
+        if (post && /^\/verao\/professor\/alunos\/(criar|editar|convite)$/.test(path)) {
           return await teacherAction(req, env, rows, path);
         }
         const selection = url.searchParams.get('aluno');
