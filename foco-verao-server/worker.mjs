@@ -1,3 +1,4 @@
+import { createMultipart } from './multipart.mjs';
 import voiceSource from './voice.txt';
 import { createTrainingState } from './state.mjs';
 // FOCO VERÃO: isolated, authenticated School route. All credentials and roster in Worker secrets.
@@ -65,7 +66,10 @@ async function allMeta(env, account) {
   return items.sort((a, b) => b.at.localeCompare(a.at));
 }
 const TYPES={video:{'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/m4v':'m4v','video/x-m4v':'m4v'},audio:{'audio/mp4':'m4a','audio/x-m4a':'m4a','audio/mpeg':'mp3','audio/wav':'wav','audio/x-wav':'wav','audio/aac':'aac','audio/webm':'webm','audio/ogg':'ogg'}};
-async function deliver(req,env,account,group){const len=Number(req.headers.get('content-length')||0);if(len>LIMIT+65536)return json({error:'Arquivo maior que 20 MB.'},413);if(!req.headers.get('content-type')?.startsWith('multipart/form-data;'))return json({error:'Envio inválido.'},400);let f;try{f=await boundedForm(req,LIMIT+65536)}catch{return json({error:'Arquivo inválido.'},400)}const file=f.get('file'),person=String(f.get('person')||''),kind=String(f.get('kind')||''),song=String(f.get('song')||'').trim().slice(0,200),note=String(f.get('note')||'').trim().slice(0,1000);if(!group.some(p=>p.id===person)||!song||!(file instanceof File)||!file.size||file.size>LIMIT||!TYPES[kind])return json({error:'Selecione uma música e um arquivo de até 20 MB.'},400);let mime=file.type.toLowerCase().split(';')[0];if(!TYPES[kind][mime]){const ext=file.name.split('.').pop()?.toLowerCase();mime=Object.keys(TYPES[kind]).find(k=>TYPES[kind][k]===ext)||''}if(!TYPES[kind][mime])return json({error:'Formato de gravação não aceito.'},415);const existing=await allMeta(env,account);if(existing.length>=80)return json({error:'Limite de entregas atingido. Fale com o professor.'},429);const id=crypto.randomUUID(),m={id,person,kind,song,note,at:new Date().toISOString(),size:file.size,mime,ext:TYPES[kind][mime],feedback:''};const key=recordingPrefix(account)+id+'.bin';await env.MEDIA.put(key,await seal(await file.arrayBuffer(),env,key));try{await writeMeta(env,account,m)}catch(e){await env.MEDIA.delete(key);throw e}return json({id,received:true},201)}
+const multipart = createMultipart({
+  response, json, enc, dec, seal, unseal, validId, readMeta, writeMeta, allMeta, recordingPrefix, types: TYPES,
+});
+async function deliver(req,env,account,group){const len=Number(req.headers.get('content-length')||0);if(len>LIMIT+65536)return json({error:'Arquivo maior que 20 MB.'},413);if(!req.headers.get('content-type')?.startsWith('multipart/form-data;'))return json({error:'Envio inválido.'},400);let f;try{f=await boundedForm(req,LIMIT+65536)}catch{return json({error:'Arquivo inválido.'},400)}const file=f.get('file'),person=String(f.get('person')||''),kind=String(f.get('kind')||''),song=String(f.get('song')||'').trim().slice(0,200),note=String(f.get('note')||'').trim().slice(0,1000);if(!group.some(p=>p.id===person)||!song||!(file instanceof File)||!file.size||file.size>LIMIT||!Object.hasOwn(TYPES,kind))return json({error:'Selecione uma música e um arquivo de até 20 MB.'},400);let mime=file.type.toLowerCase().split(';')[0];if(!TYPES[kind][mime]){const ext=file.name.split('.').pop()?.toLowerCase();mime=Object.keys(TYPES[kind]).find(k=>TYPES[kind][k]===ext)||''}if(!TYPES[kind][mime])return json({error:'Formato de gravação não aceito.'},415);const existing=await allMeta(env,account);if(existing.length>=80||existing.reduce((sum,item)=>sum+item.size,file.size)>1600*1024*1024)return json({error:'Limite de entregas atingido. Fale com o professor.'},429);const id=crypto.randomUUID(),m={id,person,kind,song,note,at:new Date().toISOString(),size:file.size,mime,ext:TYPES[kind][mime],feedback:''};const key=recordingPrefix(account)+id+'.bin';await env.MEDIA.put(key,await seal(await file.arrayBuffer(),env,key));try{await writeMeta(env,account,m)}catch(e){await env.MEDIA.delete(key);throw e}return json({id,received:true},201)}
 async function teacherPage(env, selected, accounts) {
   const { id: account, group } = selected;
   const records = await allMeta(env, account);
@@ -219,10 +223,18 @@ export default {
           const id = path.split('/').pop(), metadata = await readMeta(env,account,id);
           if (!metadata) return response('Não encontrado',404);
           const key = recordingPrefix(account) + id + '.bin';
-          const object = await env.MEDIA.get(key);
-          if (!object) return response('Não encontrado',404);
-          return response(req.method === 'HEAD' ? null : await unseal(await object.arrayBuffer(),env,key),200,{
+          let body = null;
+          if (req.method !== 'HEAD') {
+            if (metadata.partSize) body = multipart.download(env,account,metadata);
+            else {
+              const object = await env.MEDIA.get(key);
+              if (!object) return response('Não encontrado',404);
+              body = await unseal(await object.arrayBuffer(),env,key);
+            }
+          }
+          return response(body,200,{
             'Content-Type':metadata.mime,
+            'Content-Length':String(metadata.size),
             'Content-Disposition':'attachment; filename="treino-'+id+'.'+metadata.ext+'"'
           });
         }
@@ -231,9 +243,23 @@ export default {
       if (path === BASE) return redirect(BASE + '/');
       if (path.startsWith(BASE + '/professor')) return response('Acesso restrito',403);
       const { id: account, group } = row;
-      if (path === BASE + '/api/progresso' && post) return training.save(req,env,account,group);
+      if (path === BASE + '/api/progresso' && post) return await training.save(req,env,account,group);
+      if (post && path === BASE + '/api/entregas/iniciar') {
+        const len = Number(req.headers.get('Content-Length'));
+        if (!len || len > 4096) return response(null, 413);
+        if (!(await env.LOGIN_LIMIT.limit({ key: 'upload:' + account })).success) return response(null, 429);
+        return await multipart.start(req,env,account,group);
+      }
+      const uploadRoute = path.match(/^\/verao\/api\/entregas\/([0-9a-f-]{36})\/(parte|concluir|cancelar)$/);
+      if (post && uploadRoute) {
+        if (uploadRoute[2] === 'concluir') {
+          const len = Number(req.headers.get('Content-Length'));
+          if (!len || len > 4096) return response(null, 413);
+        }
+        return await multipart.parts(req,env,account,uploadRoute[1],uploadRoute[2],url);
+      }
       if (path === BASE + '/api/entregas') {
-        if (post) return deliver(req,env,account,group);
+        if (post) return await deliver(req,env,account,group);
         const person = url.searchParams.get('person');
         if (!group.some(member => member.id === person)) return json({error:'Área inválida'},400);
         const items = (await allMeta(env,account)).filter(item => item.person === person)
@@ -242,7 +268,7 @@ export default {
       }
       if (path.startsWith(BASE + '/api/')) return json({error:'Não encontrado'},404);
       if (post) return response(null,405);
-      return proxy(req,env,account,group);
+      return await proxy(req,env,account,group);
     } catch (error) {
       console.error('FOCO VERÃO request failed',error?.name || 'Error');
       return response('Não foi possível concluir. Tente novamente.',503);

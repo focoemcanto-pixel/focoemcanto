@@ -96,7 +96,45 @@ const studentName=profile?.name||(sharedGroup?group.map(p=>p.name).join(' e '):'
 const scoped=(k:string)=>profile?'fv-profile:'+profile.id+':'+k:groupId?'fv-profile:'+groupId+':'+k:k;
 function returnToSharedVoice(view='home'){location.assign('/foco-verao/minha-voz/?view='+encodeURIComponent(view))}
 const liveSchool=location.hostname==='escola.focoemcanto.com'&&location.pathname.startsWith('/verao/');
-async function deliverPractice(file:File,kind:'audio'|'video',song:string,note:string){if(!profile)throw Error('Escolha a sua área de treino.');if(file.size>20*1024*1024)throw Error('O arquivo é maior que 20 MB. Grave um trecho menor ou comprima o vídeo.');const data=new FormData();data.append('file',file);data.append('person',profile.id);data.append('kind',kind);data.append('song',song);data.append('note',note);const res=await fetch('/verao/api/entregas',{method:'POST',credentials:'same-origin',body:data});if(!res.ok){const msg=await res.json().catch(()=>null);throw Error(msg?.error||'O envio não foi concluído. Tente novamente.')}return res.json();}
+async function postDelivery(path:string,body:BodyInit,contentType?:string){
+  const res=await fetch('/verao/api/entregas'+path,{method:'POST',credentials:'same-origin',body,
+    headers:contentType?{'Content-Type':contentType}:undefined});
+  if(!res.ok){
+    const message=await res.json().catch(()=>null);
+    throw Error(message?.error||'O envio não foi concluído. Tente novamente.');
+  }
+  return res.status===204?null:res.json();
+}
+async function deliverPractice(file:File,kind:'audio'|'video',song:string,note:string,onProgress?:(n:number)=>void){
+  if(!profile)throw Error('Escolha a sua área de treino.');
+  const smallLimit=20*1024*1024;
+  if(file.size<=smallLimit){
+    const data=new FormData();
+    data.append('file',file);
+    data.append('person',profile.id);
+    data.append('kind',kind);
+    data.append('song',song);
+    data.append('note',note);
+    return postDelivery('',data);
+  }
+  if(kind==='audio')throw Error('Escolha um áudio de até 20 MB.');
+  if(file.size>160*1024*1024)throw Error('Escolha um vídeo de até 160 MB.');
+  const {id,partSize}=await postDelivery('/iniciar',JSON.stringify({
+    person:profile.id,fileName:file.name,type:file.type,size:file.size,title:song,note,
+  }),'application/json');
+  const parts=[];
+  try{
+    for(let start=0,number=1;start<file.size;start+=partSize,number++){
+      const end=Math.min(file.size,start+partSize);
+      parts.push(await postDelivery('/'+id+'/parte?numero='+number,file.slice(start,end),'application/octet-stream'));
+      onProgress?.(Math.floor(end/file.size*100));
+    }
+    return await postDelivery('/'+id+'/concluir',JSON.stringify(parts),'application/json');
+  }catch(error){
+    await postDelivery('/'+id+'/cancelar','').catch(()=>{});
+    throw error;
+  }
+}
 function DeliveryHistory(){const [items,setItems]=useState<any[]>([]),[error,setError]=useState(''),[loading,setLoading]=useState(true);useEffect(()=>{let stop=false;if(!liveSchool||!profile){setLoading(false);return}fetch('/verao/api/entregas?person='+encodeURIComponent(profile.id),{credentials:'same-origin'}).then(async r=>{if(!r.ok)throw Error('Não foi possível consultar as entregas.');return r.json()}).then(x=>{if(!stop)setItems(Array.isArray(x.items)?x.items:[])}).catch(e=>{if(!stop)setError(e.message)}).finally(()=>{if(!stop)setLoading(false)});return()=>{stop=true}},[]);if(!liveSchool)return null;return <section className="panel practice-shell"><span className="eyebrow">MEU PROFESSOR</span><h2>Minhas entregas</h2>{loading?<p>Carregando…</p>:error?<p role="alert">{error}</p>:items.length?items.map(x=><div key={x.id} style={{padding:'12px 0',borderBottom:'1px solid #ffffff30'}}><strong>{x.kind==='audio'?'🎙':'🎥'} {x.song}</strong><p>{new Date(x.at).toLocaleString('pt-BR')} · {x.feedback?'Feedback recebido':'Recebido · aguardando feedback'}</p>{x.feedback&&<p>{x.feedback}</p>}</div>):<p>Envie uma gravação da música para iniciar seu acompanhamento.</p>}</section>}
 function TeacherGuidance(){return profile?<section className="panel practice-shell" style={{border:'1px solid #cfa95c88'}}><span className="eyebrow">ORIENTAÇÕES DO PROFESSOR</span><h2>{profile.focus}</h2><ol style={{paddingLeft:24,lineHeight:1.65}}>{profile.steps.map((s,i)=><li key={i} style={{marginBottom:12}}>{s}</li>)}</ol><p>Pratique no seu ritmo. Se sentir desconforto, faça uma pausa.</p></section>:null}
 function AudioPractice({song}:{song:string}){const [file,setFile]=useState<File|null>(null),[url,setUrl]=useState(''),[note,setNote]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);const pick=useRef<HTMLInputElement>(null);useEffect(()=>{if(!file){setUrl('');return}const u=URL.createObjectURL(file);setUrl(u);return()=>URL.revokeObjectURL(u)},[file]);async function send(){if(!file||busy)return;setBusy(true);try{if(liveSchool){await deliverPractice(file,'audio',song,note);setStatus('Áudio entregue ao professor!');return}if(!navigator.canShare?.({files:[file]})){setStatus('Use Baixar áudio para guardar e enviar pelo canal habitual.');return}await navigator.share({files:[file],title:'Minha prática vocal',text:studentName+' · '+song+(note?' · '+note:'')});setStatus('Compartilhamento concluído pelo dispositivo. Entrega ao professor ainda não confirmada.')}catch(e){if((e as Error).name!=='AbortError')setStatus((e as Error).message||'Não foi possível compartilhar. Você pode baixar o áudio.')}finally{setBusy(false)}}return <section className="panel practice-shell"><span className="eyebrow">TREINE UM TRECHO</span><h2>Meu áudio de prática</h2><p>Escolha um áudio de um trecho que deseja mostrar ao professor.</p><input type="file" ref={pick} hidden accept="audio/*,.m4a,.mp3,.wav,.aac" onChange={e=>{const f=e.currentTarget.files?.[0];if(f){setFile(f);setStatus('')}e.currentTarget.value=''}}/><button className="primary" onClick={()=>pick.current?.click()}>🎙 Escolher áudio</button>{file&&<><audio controls src={url} style={{width:'100%'}}/><label htmlFor="audio-note">Qual trecho você quer mostrar?</label><textarea id="audio-note" value={note} onChange={e=>setNote(e.target.value)} rows={2} placeholder="Ex.: transição no refrão"/><button className="primary" disabled={busy} onClick={send} >{liveSchool?'Enviar áudio ao professor':'Compartilhar áudio'}</button>{url&&<a href={url} download={file.name}>Baixar áudio</a>}<button className="secondary" onClick={()=>{setFile(null);setNote('');setStatus('')}}>Remover áudio</button></>}{status&&<p role="status">{status}</p>}</section>}
@@ -214,7 +252,7 @@ const next=songs.slice(), index=editIndex??next.length;
 next[index]={title,url};
 if(storeList(scoped('fv-voice-songs-v1'),next,setSongs)){setEditIndex(null);setSongTitle('');setSongUrl('');selectSong(index)}}
 function saveNote(){if(!noteTitle.trim()||!noteWords.trim()){setError('Dê um título e escreva sua ideia.');return}const next=notes.slice();const n={title:noteTitle.trim(),words:noteWords};if(noteIndex<0)next.push(n);else next[noteIndex]=n;if(storeList(scoped('fvnotes'),next,setNotes)){setNoteIndex(-1);setNoteTitle('');setNoteWords('')}}
-async function shareVideo(){if(!video||sharing)return;setError('');setSharing(true);try{if(liveSchool){await deliverPractice(video,'video',songs[songIndex]?.title||'Minha música',videoNote);setShareStatus('Vídeo entregue ao professor!');addNotice('Vídeo entregue','Seu professor recebeu sua gravação.');setNotices(readList<Notice>(noticeKey));return}if(!navigator.canShare?.({files:[video]})){setError('O compartilhamento direto não está disponível neste navegador. Use Baixar vídeo para guardar e enviar pelo canal habitual.');return}await navigator.share({files:[video],title:'Minha prática vocal',text:studentName+' · '+(songs[songIndex]?.title||'Treino vocal')+(videoNote.trim()?' · '+videoNote.trim():'')});setShareStatus('Compartilhamento concluído pelo dispositivo. A entrega ao professor ainda não foi confirmada pela plataforma.');addNotice('Compartilhamento de vídeo', 'O dispositivo concluiu o compartilhamento de '+(songs[songIndex]?.title||'seu treino')+'. Confirme a entrega pelo canal escolhido.');setNotices(readList<Notice>(noticeKey))}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message||'Não foi possível compartilhar o vídeo. Tente novamente ou baixe o arquivo.')}finally{setSharing(false)}} 
+async function shareVideo(){if(!video||sharing)return;setError('');setSharing(true);try{if(liveSchool){await deliverPractice(video,'video',songs[songIndex]?.title||'Minha música',videoNote,n=>setShareStatus('Enviando vídeo… '+n+'%'));setShareStatus('Vídeo entregue ao professor!');addNotice('Vídeo entregue','Seu professor recebeu sua gravação.');setNotices(readList<Notice>(noticeKey));return}if(!navigator.canShare?.({files:[video]})){setError('O compartilhamento direto não está disponível neste navegador. Use Baixar vídeo para guardar e enviar pelo canal habitual.');return}await navigator.share({files:[video],title:'Minha prática vocal',text:studentName+' · '+(songs[songIndex]?.title||'Treino vocal')+(videoNote.trim()?' · '+videoNote.trim():'')});setShareStatus('Compartilhamento concluído pelo dispositivo. A entrega ao professor ainda não foi confirmada pela plataforma.');addNotice('Compartilhamento de vídeo', 'O dispositivo concluiu o compartilhamento de '+(songs[songIndex]?.title||'seu treino')+'. Confirme a entrega pelo canal escolhido.');setNotices(readList<Notice>(noticeKey))}catch(e){if((e as Error).name!=='AbortError')setError((e as Error).message||'Não foi possível compartilhar o vídeo. Tente novamente ou baixe o arquivo.')}finally{setSharing(false)}}
 const selectedSong=songs[songIndex];
 const movement=BODY[body];
 const target=BREATH[breath]?.[1];const shown=data.ms+(live.current?Math.max(0,performance.now()-live.current):0);const pct=Math.min(100,shown/1800000*100);
@@ -262,7 +300,7 @@ return <main className="fv"><style>{"\n.fv .practice-shell{max-width:900px;margi
 {profile&&<AudioPractice key={songIndex} song={selectedSong?.title||'Minha música'}/>}
 <section id="record-practice" className="panel" style={{maxWidth:640,margin:'18px auto',scrollMarginTop:16}}>
 <span className="eyebrow">REGISTRO DA SUA EVOLUÇÃO</span><h2 style={{marginTop:8}}>Mostre sua prática ao professor</h2>
-<p>Posicione o celular, escolha um trecho da música e grave. Você pode assistir e repetir quantas vezes quiser antes de compartilhar.</p>
+<p>Posicione o celular e grave sua execução. Você pode assistir e repetir quantas vezes quiser antes de enviar. Vídeos de até 160 MB.</p>
 <input ref={recordInput} type="file" accept="video/*" capture="user" hidden onChange={e=>{chooseVideo(e.target.files?.[0]||null);e.target.value=''}}/>
 <input ref={fileInput} type="file" accept="video/*" hidden onChange={e=>{chooseVideo(e.target.files?.[0]||null);e.target.value=''}}/>
 {videoUrl&&video?<><video key={videoUrl} src={videoUrl} controls playsInline preload="metadata" style={{width:'100%',maxHeight:'55dvh',background:'#041b1a',borderRadius:16,border:'1px solid #cfa95c88'}}/><p><strong>Vídeo pronto para revisar</strong><br/><small>{video.name} · {(video.size/1048576).toFixed(1)} MB</small></p></>:<div className="practice-preview"><span className="goldicon" aria-hidden="true">◉</span><strong>Seu vídeo aparece aqui</strong><small>Você decide quando compartilhar.</small></div>}
