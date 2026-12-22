@@ -28,6 +28,12 @@ function fields(escape, group, plan) {
       '<label for="focus' + i + '">Foco do treino</label><input required id="focus' + i + '" name="focus' + i + '" maxlength="180" value="' + escape(person.focus) + '">' +
       '<label for="steps' + i + '">Orientações, uma por linha</label><textarea required id="steps' + i + '" name="steps' + i + '" maxlength="5610" rows="4">' +
       escape(person.steps?.join('\n')) + '</textarea>' +
+      '<label for="vocalize' + i + '">Orientação para os vocalizes</label>' +
+      '<textarea id="vocalize' + i + '" name="vocalize' + i + '" maxlength="700" rows="3">' +
+      escape(person.vocalizeNote) + '</textarea>' +
+      '<label for="artists' + i + '">Sugestões de artistas, um por linha</label>' +
+      '<textarea id="artists' + i + '" name="artists' + i + '" maxlength="1220" rows="3">' +
+      escape(person.artists?.join('\n')) + '</textarea>' +
       '<label for="songs' + i + '">Repertório indicado, uma música por linha</label><small>Para incluir um vídeo, use Nome da música | link do YouTube.</small>' +
       '<textarea id="songs' + i + '" name="songs' + i + '" maxlength="6000" rows="4">' +
       escape(person.repertoire?.map(song => song.title + (song.url ? ' | ' + song.url : '')).join('\n')) +
@@ -53,7 +59,7 @@ export function teacherPeople(escape, row, names, notice = '', challenge = null)
     '<form method="post" action="' + url + '/criar"><label for="new-user">Login do aluno</label>' +
     '<input id="new-user" name="user" required pattern="[a-z0-9](?:[a-z0-9]|-){2,23}" maxlength="24" autocapitalize="none">' +
     '<small>Use de 3 a 24 caracteres, entre letras minúsculas, números e hífen.</small>' +
-    fields(escape, [{}], defaultPlan()).replace(/(id|for)="(minutes|days|name0|focus0|steps0|songs0)"/g, '$1="new-$2"') +
+    fields(escape, [{}], defaultPlan()).replace(/(id|for)="(minutes|days|name0|focus0|steps0|vocalize0|artists0|songs0)"/g, '$1="new-$2"') +
     '<button class="primary">Cadastrar e gerar código</button></form></details>' +
     (row ? '<details><summary>Personalizar ' + escape(row.group.map(person => person.name).join(' e ')) + '</summary>' +
       '<form method="post" action="' + url + '/editar"><input type="hidden" name="user" value="' + escape(row.user) + '">' +
@@ -97,7 +103,14 @@ export function readPeopleForm(form, current) {
     const steps = String(form.get('steps' + i) || '').trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
     if (!name || name.length > 80 || !focus || focus.length > 180 || !steps.length ||
         steps.length > 8 || steps.some(step => step.length > 700)) throw Error('Preencha o nome, o foco e até oito orientações por aluno.');
-    return { ...person, name, focus, steps, repertoire: parseRepertoire(String(form.get('songs' + i) || '')) };
+    const vocalizeNote = String(form.get('vocalize' + i) || '').trim();
+    const artists = [...new Set(String(form.get('artists' + i) || '').split(/\r?\n/)
+      .map(artist => artist.trim()).filter(Boolean))];
+    if (vocalizeNote.length > 700 || artists.length > 12 || artists.some(artist => artist.length > 100)) {
+      throw Error('Revise a orientação de vocalizes e as sugestões de artistas.');
+    }
+    return { ...person, name, focus, steps, vocalizeNote, artists,
+      repertoire: parseRepertoire(String(form.get('songs' + i) || '')) };
   });
   return { user, group, plan: { modules, minutes, days } };
 }
