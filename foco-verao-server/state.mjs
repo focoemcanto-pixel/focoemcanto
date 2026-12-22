@@ -42,14 +42,14 @@ export function createTrainingState({ response, json, seal, unseal, enc, dec }) 
     return { entries, etag: object.httpEtag };
   }
 
-  async function load(env, account, group, person, dashboard) {
+  async function load(env, account, group, person, dashboard, profile = false) {
     const scopes = dashboard ? [groupScope(group), ...group.map(member => member.id)]
       : [group.some(member => member.id === person) ? person : groupScope(group)];
     const state = {};
     await Promise.all(scopes.map(async scope => {
       const { entries } = await read(env, account, scope);
       for (const [key, entry] of Object.entries(entries)) {
-        if (dashboard && !key.startsWith('fv-voice-time:') && key !== 'fv-notices-v1') continue;
+        if (dashboard && !key.startsWith('fv-voice-time:') && !(profile && (key.startsWith('fv-voice-day:') || key === 'fv-voice-v1'))) continue;
         state['fv-profile:' + scope + ':' + key] = entry;
       }
     }));
@@ -103,6 +103,19 @@ export function createTrainingState({ response, json, seal, unseal, enc, dec }) 
         updated[name] = { revision: entry.revision + 1, value: entry.value };
       }
       const next = { ...entries, ...updated };
+      if (updated['fv-voice-v1']) {
+        const current = JSON.parse(updated['fv-voice-v1'].value);
+        const dailyKey = 'fv-voice-day:' + current.date;
+        const previous = next[dailyKey] ? JSON.parse(next[dailyKey].value) : {};
+        const combined = { ms: Math.max(Number(previous.ms) || 0, current.ms) };
+        for (const field of ['bodySteps', 'breath', 'vocal']) {
+          combined[field] = [...new Set([
+            ...(Array.isArray(previous[field]) ? previous[field] : []),
+            ...(Array.isArray(current[field]) ? current[field].slice(0, 30) : []),
+          ])].slice(0, 30);
+        }
+        next[dailyKey] = { value: JSON.stringify(combined) };
+      }
       const bytes = enc.encode(JSON.stringify(next));
       if (bytes.length > MAX_STATE) return response(null, 413);
       const onlyIf = new Headers(etag ? { 'If-Match': etag } : { 'If-None-Match': '*' });
