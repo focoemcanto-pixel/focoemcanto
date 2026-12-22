@@ -322,11 +322,16 @@ export default {
   async fetch(req, env) {
     try {
       const url = new URL(req.url), path = url.pathname;
-      if (url.hostname !== HOST || !(path === BASE || path.startsWith(BASE + '/'))) {
-        return response('Não encontrado', 404);
+      if (url.hostname !== HOST) return response('Não encontrado', 404);
+      if (path !== BASE && !path.startsWith(BASE + '/')) {
+        // The edge wildcard also matches siblings such as /verao-outra.
+        // Continue to the School's custom-domain origin for those requests.
+        return await fetch(req);
       }
       const post = req.method === 'POST';
       if (!post && req.method !== 'GET' && req.method !== 'HEAD') return response(null, 405);
+      const publicAlias = path.match(/^\/verao\/(ativar|recuperar|professor)\/+$/);
+      if (publicAlias) return response(null, 307, { Location: BASE + '/' + publicAlias[1] + url.search });
       if (post) {
         const origin = req.headers.get('Origin');
         const sameOriginNavigation = (!origin || origin === 'null') &&
