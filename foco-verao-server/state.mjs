@@ -3,20 +3,27 @@ const MAX_STATE = 180_000;
 const DATE = /^\d{2}\/\d{2}\/\d{4}$/;
 
 function allowedKey(key, personal) {
-  if (key.startsWith('fv-voice-time:')) return DATE.test(key.slice(14));
+  if (/^fv-(voice|keyboard|guitar)-time:/.test(key)) return DATE.test(key.split(':')[1]);
   if (['fv-voice-v1', 'fv-notices-v1'].includes(key)) return true;
-  return personal && ['fv-voice-songs-v1', 'fvnotes'].includes(key);
+  if (key.startsWith('fv-keyboard-studied:') || key.startsWith('fv-voice-studied:')) return personal && DATE.test(key.split(':')[1]);
+  return personal && ['fv-voice-songs-v1', 'fvnotes', 'fv-keyboard-v1', 'fv-guitar-songs', 'fv-guitar-notes'].includes(key);
 }
 
 function validateValue(key, raw) {
   if (typeof raw !== 'string' || raw.length > MAX_PATCH) return false;
   const value = JSON.parse(raw);
-  if (key.startsWith('fv-voice-time:')) {
+  if (/^fv-(voice|keyboard|guitar)-time:/.test(key)) {
     return Number.isFinite(value) && value >= 0 && value <= 86_400_000;
   }
   if (key === 'fv-voice-v1') {
     return !!value && DATE.test(value.date) && Number.isFinite(value.ms) &&
       value.ms >= 0 && value.ms <= 86_400_000;
+  }
+  if (/^fv-(voice|keyboard)-studied:/.test(key)) return Array.isArray(value) && value.length <= 24 && value.every(title => typeof title === 'string' && title.length <= 200);
+  if (key === 'fv-keyboard-v1') {
+    return value && typeof value === 'object' && Array.isArray(value.songs) && value.songs.length <= 40 &&
+      value.songs.every(song => typeof song === 'string' && song.length <= 150) &&
+      Number.isInteger(value.page) && value.page >= 1 && value.page <= 76;
   }
   if (key === 'fv-voice-songs-v1') {
     return Array.isArray(value) && value.length <= 50 && value.every(song =>
@@ -49,7 +56,7 @@ export function createTrainingState({ response, json, seal, unseal, enc, dec }) 
     await Promise.all(scopes.map(async scope => {
       const { entries } = await read(env, account, scope);
       for (const [key, entry] of Object.entries(entries)) {
-        if (dashboard && !key.startsWith('fv-voice-time:') && !(profile && (key.startsWith('fv-voice-day:') || key === 'fv-voice-v1'))) continue;
+        if (dashboard && !/^fv-(voice|keyboard|guitar)-time:/.test(key) && !(profile && (key.startsWith('fv-voice-day:') || /-studied:/.test(key) || key === 'fv-voice-v1'))) continue;
         state['fv-profile:' + scope + ':' + key] = entry;
       }
     }));

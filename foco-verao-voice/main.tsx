@@ -67,7 +67,7 @@ type Notice={id:string,title:string,detail:string,at:string,read:boolean};
 // Teacher-only local preview. This is not an authentication or authorization mechanism.
 // Never put real student records in the public bundle. Production must supply the
 // authenticated profile from the server.
-type VocalProfile={id:string,name:string,focus:string,steps:string[],repertoire?:Song[],vocalizeNote?:string,artists?:string[]};
+type VocalProfile={id:string,name:string,focus:string,steps:string[],repertoire?:Song[],vocalizeNote?:string,artists?:string[],prioritySong?:boolean};
 const authenticatedGroup=(window as Window & {focoVeraoGroup?:VocalProfile[]}).focoVeraoGroup;
 const PROFILE_SESSION='fv-preview-vocal-profile-v1';
 function validProfile(p:any):p is VocalProfile{return !!p&&typeof p.id==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(p.id)&&typeof p.name==='string'&&p.name.trim().length>0&&p.name.length<=80&&typeof p.focus==='string'&&p.focus.length>0&&p.focus.length<=180&&Array.isArray(p.steps)&&p.steps.length>0&&p.steps.length<=8&&p.steps.every((s:any)=>typeof s==='string'&&s.length>0&&s.length<=700)}
@@ -177,7 +177,14 @@ const fresh=():Data=>({bodyVersion:BODY_VERSION,date:day(),ms:0,body:false,breat
 function read():Data{try{const x=JSON.parse(studioStorage.getItem(key)||'null'); if(x&&x.date===day()){const n={...fresh(),...x};return x.bodyVersion===BODY_VERSION?n:{...n,bodyVersion:BODY_VERSION,body:false,bodySteps:[],bodyTimes:{},bodyIndex:0,resume:x.resume==='body'?'body-intro':n.resume};}return {...fresh(),preset:x?.preset||''}}catch{return fresh()}}
 const fmt=(ms:number)=>{let s=Math.floor(ms/1000);return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
 function App(){const [data,setData]=useState<Data>(read),[screen,setScreen]=useState(()=>{const v=new URLSearchParams(location.search).get('view');return personalGroup?'practice-intro':sharedGroup&&['repertoire','practice-intro','choose-person'].includes(v||'')?'choose-person':v&&allowedScreen(v)&&['home','repertoire','body-intro','practice-intro'].includes(v)?v:'home'}),[running,setRunning]=useState(false),[elapsed,setElapsed]=useState(0),[body,setBody]=useState(()=>Math.min(BODY.length-1,Math.max(0,data.bodyIndex||0))),[breath,setBreath]=useState(()=>Math.min(BREATH.length-1,Math.max(0,data.breathIndex||0))),[vocal,setVocal]=useState(()=>Math.min(VOCALS.length-1,Math.max(0,data.vocalIndex||0))),[stage,setStage]=useState(false),[stageDone,setStageDone]=useState(false),[error,setError]=useState('');
-const [songs,setSongs]=useState<Song[]>(()=>readList<Song>(scoped('fv-voice-songs-v1'))),[songIndex,setSongIndex]=useState(data.songIndex),[songTitle,setSongTitle]=useState(''),[songUrl,setSongUrl]=useState(''),[notes,setNotes]=useState<Note[]>(()=>readList<Note>(scoped('fvnotes'))),[noteIndex,setNoteIndex]=useState(-1),[noteTitle,setNoteTitle]=useState(''),[noteWords,setNoteWords]=useState(''),[video,setVideo]=useState<File|null>(null);
+const songKey=scoped('fv-voice-songs-v1');
+const [songs,setSongs]=useState<Song[]>(()=>studioStorage.getItem(songKey)===null&&profile?.prioritySong&&profile.repertoire?.[0]
+  ?[profile.repertoire[0]]:readList<Song>(songKey)),[songIndex,setSongIndex]=useState(data.songIndex),[songTitle,setSongTitle]=useState(''),[songUrl,setSongUrl]=useState(''),[notes,setNotes]=useState<Note[]>(()=>readList<Note>(scoped('fvnotes'))),[noteIndex,setNoteIndex]=useState(-1),[noteTitle,setNoteTitle]=useState(''),[noteWords,setNoteWords]=useState(''),[video,setVideo]=useState<File|null>(null);
+useEffect(()=>{
+  if(profile?.prioritySong&&songs.length&&studioStorage.getItem(songKey)===null){
+    studioStorage.setItem(songKey,JSON.stringify(songs));
+  }
+},[]);
 const [deleteIndex,setDeleteIndex]=useState<number|null>(null);
 const [editIndex,setEditIndex]=useState<number|null>(null);
 const [syncStatus,setSyncStatus]=useState('');
@@ -224,6 +231,12 @@ function pause() {
       saved.bodyTimes = { ...dataRef.current.bodyTimes, [body]: last.current };
     }
     persist(saved);
+    if (screen === 'song' && profile && songs[songIndex]?.title) {
+      const activityKey = scoped('fv-voice-studied:' + dataRef.current.date);
+      const studied = readList<string>(activityKey);
+      const title = songs[songIndex].title;
+      if (!studied.includes(title)) studioStorage.setItem(activityKey, JSON.stringify([...studied, title].slice(-24)));
+    }
   }
   clearInterval(timer.current);
   setRunning(false);

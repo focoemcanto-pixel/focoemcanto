@@ -12,8 +12,11 @@ export function profileSummary(state, records, plan, group, now = Date.now()) {
     try { value = JSON.parse(entry.value); } catch { continue; }
     const date = name === 'fv-voice-v1' ? value?.date : name.slice(name.indexOf(':') + 1);
     if (!DAY.test(date || '')) continue;
-    const previous = days.get(date) || { ms: 0, body: 0, breath: 0, vocals: 0 };
+    const previous = days.get(date) || { ms: 0, keyboard: 0, guitar: 0, body: 0, breath: 0, vocals: 0, songs: [] };
+    if (name.startsWith('fv-keyboard-time:')) previous.keyboard = Number(value) || 0;
+    if (name.startsWith('fv-guitar-time:')) previous.guitar = Number(value) || 0;
     if (name.startsWith('fv-voice-time:')) previous.ms = Math.max(previous.ms, Number(value) || 0);
+    if (/-studied:/.test(name) && Array.isArray(value)) previous.songs = [...new Set([...previous.songs, ...value])];
     if (name.startsWith('fv-voice-day:') || name === 'fv-voice-v1') {
       previous.ms = Math.max(previous.ms, Number(value?.ms) || 0);
       previous.body = Math.max(previous.body, Array.isArray(value?.bodySteps) ? value.bodySteps.length : 0);
@@ -26,12 +29,14 @@ export function profileSummary(state, records, plan, group, now = Date.now()) {
   const days = new Map();
   for (const scope of scopes.values()) {
     for (const [date, summary] of scope) {
-      const day = days.get(date) || { date, ms: 0, body: 0, breath: 0, vocals: 0 };
-      for (const key of ['ms', 'body', 'breath', 'vocals']) day[key] += summary[key];
+      const day = days.get(date) || { date, ms: 0, keyboard: 0, guitar: 0, body: 0, breath: 0, vocals: 0, songs: [] };
+      for (const key of ['ms', 'keyboard', 'guitar', 'body', 'breath', 'vocals']) day[key] += summary[key];
+      day.ms += summary.keyboard + summary.guitar;
+      day.songs = [...new Set([...day.songs, ...summary.songs])];
       days.set(date, day);
     }
   }
-  const practiced = [...days.values()].filter(day => day.ms || day.body || day.breath || day.vocals);
+  const practiced = [...days.values()].filter(day => day.ms || day.body || day.breath || day.vocals || day.songs.length);
   const weekDays = new Set();
   const today = localDate(now);
   const weekday = new Date(stamp(today) + 'T12:00:00-03:00').getUTCDay();
@@ -42,14 +47,15 @@ export function profileSummary(state, records, plan, group, now = Date.now()) {
   for (const record of records) {
     const person = group.find(member => member.id === record.person)?.name || '';
     const delivery = { id: record.id, song: record.song, person, kind: record.kind };
-    activity.push({ ...delivery, at: record.at, type: 'delivery' });
+    activity.push({ ...delivery, at: record.at, type: record.kind === 'question' ? 'question' : 'delivery' });
     if (record.feedback) activity.push({ ...delivery, at: record.feedbackAt || record.at, undated: !record.feedbackAt, type: 'feedback' });
   }
   return {
     totalMs: practiced.reduce((sum, day) => sum + day.ms, 0),
     practiceDays: practiced.length,
     exerciseCount: practiced.reduce((sum, day) => sum + day.body + day.breath + day.vocals, 0),
-    recordingCount: records.length,
+    songCount: new Set(practiced.flatMap(day => day.songs)).size,
+    recordingCount: records.filter(record => record.kind !== 'question').length,
     todayMs: days.get(today)?.ms || 0,
     weekDays: practiced.filter(day => weekDays.has(day.date)).length,
     plan,
@@ -70,7 +76,7 @@ export function createInbox({ enc, dec, seal, unseal }) {
     const items = records.flatMap(record => {
       const common = { recording: record.id, song: record.song, person: group.find(member => member.id === record.person)?.name };
       const make = (key, title, at) => ({ ...common, key, title, at, read: seen.has(key) });
-      const notices = [make(record.id + ':received', 'Gravação recebida', record.at)];
+      const notices = [make(record.id + ':received', record.kind === 'question' ? 'Dúvida recebida' : 'Gravação recebida', record.at)];
       if (record.feedback) {
         notices.push({
           ...make(record.id + ':' + (record.feedbackRevision || 'feedback'), 'Feedback do professor', record.feedbackAt || record.at),

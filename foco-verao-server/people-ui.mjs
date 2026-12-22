@@ -34,10 +34,18 @@ function fields(escape, group, plan) {
       '<label for="artists' + i + '">Sugestões de artistas, um por linha</label>' +
       '<textarea id="artists' + i + '" name="artists' + i + '" maxlength="1220" rows="3">' +
       escape(person.artists?.join('\n')) + '</textarea>' +
+      '<label for="keyboard' + i + '">Orientações de teclado ou piano</label><textarea id="keyboard' + i +
+      '" name="keyboard' + i + '" maxlength="3000" rows="4">' + escape(person.keyboard?.note) + '</textarea>' +
+      '<label for="tasks' + i + '">Tarefas de teclado, uma por linha</label><small>Formato: título | orientação | BPM opcional.</small>' +
+      '<textarea id="tasks' + i + '" name="tasks' + i + '" maxlength="7000" rows="4">' +
+      escape(person.keyboard?.tasks?.map(task => [task.title, task.note, task.bpm].filter(Boolean).join(' | ')).join('\n')) + '</textarea>' +
+      '<label class="choice"><input type="checkbox" name="book' + i + '" value="yes"' +
+      (person.keyboard?.book ? ' checked' : '') + '> Habilitar livro privado quando autorizado</label>' +
       '<label for="songs' + i + '">Repertório indicado, uma música por linha</label><small>Para incluir um vídeo, use Nome da música | link do YouTube.</small>' +
       '<textarea id="songs' + i + '" name="songs' + i + '" maxlength="6000" rows="4">' +
       escape(person.repertoire?.map(song => song.title + (song.url ? ' | ' + song.url : '')).join('\n')) +
-      '</textarea></fieldset>').join('');
+      '</textarea><label class="choice"><input type="checkbox" name="priority' + i + '" value="yes"' +
+      (person.prioritySong ? ' checked' : '') + '> Usar a primeira música indicada no repertório inicial do aluno</label></fieldset>').join('');
 }
 
 export function teacherPeople(escape, row, names, notice = '', challenge = null) {
@@ -55,11 +63,13 @@ export function teacherPeople(escape, row, names, notice = '', challenge = null)
       '<p><a href="/verao/' + (challenge.type === 'activation' ? 'ativar' : 'recuperar') + '">Página do aluno</a></p>' : '<p role="status">' + escape(notice) + '</p>';
     return '<section class="item">' + content + '<p><a href="/verao/professor' + (row ? '?aluno=' + encodeURIComponent(row.user) : '') + '">Voltar às entregas</a></p></section>';
   }
-  return '<section class="item"><h2>Alunos</h2>' + select + '<details><summary>Pré-cadastrar aluno</summary>' +
+  const accessState = row ? '<p><strong>Situação do acesso</strong> · ' +
+    (row.credential || row.password ? 'Ativado' : 'Aguardando primeiro acesso') + '</p>' : '';
+  return '<section class="item"><h2>Alunos</h2>' + accessState + select + '<details><summary>Pré-cadastrar aluno</summary>' +
     '<form method="post" action="' + url + '/criar"><label for="new-user">Login do aluno</label>' +
     '<input id="new-user" name="user" required pattern="[a-z0-9](?:[a-z0-9]|-){2,23}" maxlength="24" autocapitalize="none">' +
     '<small>Use de 3 a 24 caracteres, entre letras minúsculas, números e hífen.</small>' +
-    fields(escape, [{}], defaultPlan()).replace(/(id|for)="(minutes|days|name0|focus0|steps0|vocalize0|artists0|songs0)"/g, '$1="new-$2"') +
+    fields(escape, [{}], defaultPlan()).replace(/(id|for)="(minutes|days|name0|focus0|steps0|vocalize0|artists0|keyboard0|tasks0|songs0)"/g, '$1="new-$2"') +
     '<button class="primary">Cadastrar e gerar código</button></form></details>' +
     (row ? '<details><summary>Personalizar ' + escape(row.group.map(person => person.name).join(' e ')) + '</summary>' +
       '<form method="post" action="' + url + '/editar"><input type="hidden" name="user" value="' + escape(row.user) + '">' +
@@ -109,7 +119,18 @@ export function readPeopleForm(form, current) {
     if (vocalizeNote.length > 700 || artists.length > 12 || artists.some(artist => artist.length > 100)) {
       throw Error('Revise a orientação de vocalizes e as sugestões de artistas.');
     }
-    return { ...person, name, focus, steps, vocalizeNote, artists,
+    const note = String(form.get('keyboard' + i) || '').trim();
+    const taskLines = String(form.get('tasks' + i) || '').trim().split(/\r?\n/).filter(line => line.trim());
+    if (note.length > 3000 || taskLines.length > 24) throw Error('Revise as tarefas de teclado.');
+    const tasks = taskLines.map(line => {
+      const [title, guidance = '', pulse = '', extra] = line.split('|').map(field => field.trim());
+      const bpm = pulse ? Number(pulse) : null;
+      if (!title || title.length > 150 || guidance.length > 700 || extra !== undefined ||
+          (bpm !== null && (!Number.isInteger(bpm) || bpm < 30 || bpm > 240))) throw Error('Revise o título, a orientação ou o BPM das tarefas.');
+      return { title, note: guidance, bpm };
+    });
+    const keyboard = { note, tasks, book: form.get('book' + i) === 'yes' };
+    return { ...person, name, focus, steps, vocalizeNote, artists, keyboard, prioritySong: form.get('priority' + i) === 'yes',
       repertoire: parseRepertoire(String(form.get('songs' + i) || '')) };
   });
   return { user, group, plan: { modules, minutes, days } };

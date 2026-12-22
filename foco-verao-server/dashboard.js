@@ -41,13 +41,16 @@
 
   function describe(item) {
     if (item.type === 'delivery') return (item.kind === 'video' ? 'Vídeo' : 'Áudio') + ' enviado · ' + item.song;
+    if (item.type === 'question') return 'Dúvida enviada · ' + item.song;
     if (item.type === 'feedback') return 'Feedback do professor · ' + item.song;
     const topics = [
       item.body && (item.body + (item.body === 1 ? ' movimento' : ' movimentos')),
       item.breath && (item.breath + ' de respiração'),
+      item.keyboard && 'Teclado',
+      item.guitar && 'Violão',
       item.vocals && (item.vocals + (item.vocals === 1 ? ' vocalize' : ' vocalizes')),
     ].filter(Boolean);
-    return [duration(item.ms) + ' de prática', ...topics].join(' · ');
+    return [duration(item.ms) + ' de prática', ...topics, ...(item.songs || [])].join(' · ');
   }
 
   function activityLine(text, details, date, link) {
@@ -75,6 +78,7 @@
     for (const [label, value] of [
       ['Tempo estudado', duration(data.totalMs)], ['Dias de prática', data.practiceDays],
       ['Exercícios concluídos', data.exerciseCount], ['Gravações enviadas', data.recordingCount],
+      ['Músicas estudadas', data.songCount],
     ]) {
       const tile = node('div', undefined, 'fv-metric');
       tile.append(node('strong', String(value)), node('span', label));
@@ -189,8 +193,32 @@
   };
 
   const hide = selector => document.querySelectorAll(selector).forEach(el => { el.hidden = true; });
-  if (!plan.modules.some(key => ['body', 'breath', 'vocals'].includes(key))) hide('.card-lab, .premium-dock button:nth-child(3)');
-  if (!plan.modules.includes('songs')) hide('.card-guitar, .card-notes, .premium-dock button:nth-child(2), .premium-dock button:nth-child(4)');
+  const guitar = plan.modules.includes('guitar');
+  const keyboard = plan.modules.includes('keyboard');
+  const voice = plan.modules.some(key => ['body', 'breath', 'vocals', 'songs'].includes(key));
+  const keyboardHref = () => location.assign('/verao/meu-teclado');
+  if (!guitar) {
+    if (!plan.modules.some(key => ['body', 'breath', 'vocals'].includes(key))) hide('.card-lab, .premium-dock button:nth-child(3)');
+    if (!plan.modules.includes('songs') && !keyboard) hide('.card-guitar, .card-notes, .premium-dock button:nth-child(2), .premium-dock button:nth-child(4)');
+  }
+  if (keyboard) {
+    const cards = document.querySelector('.premium-cards');
+    const existing = cards.querySelector('.card-guitar');
+    const card = voice ? existing.cloneNode(true) : existing;
+    if (voice) cards.append(card);
+    card.classList.add('card-keyboard');
+    card.querySelector('strong').textContent = voice ? 'Meu Piano' : 'Meu Teclado';
+    card.querySelector('small').textContent = 'Piano, acordes e músicas';
+    card.querySelector('svg').innerHTML = '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M7 6v12m5-12v12m5-12v12M5 7v5m5-5v5m5-5v5m5-5v5"/>';
+    card.setAttribute('style','background:linear-gradient(120deg,#143a35,#275951);');
+    card.onclick = keyboardHref;
+    if (!voice) {
+      hide('.card-voice,.card-notes,.premium-dock button:nth-child(3),.premium-dock button:nth-child(4)');
+      const item = document.querySelector('.premium-dock button:nth-child(2)');
+      if (item) { item.onclick = keyboardHref; item.lastChild.textContent = 'Teclado'; }
+      document.querySelector('.premium-continue').onclick = keyboardHref;
+    }
+  }
   const css = document.createElement('style');
   css.textContent = `
     #home [hidden]{display:none!important}

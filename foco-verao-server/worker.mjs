@@ -1,3 +1,4 @@
+import keyboardSource from './keyboard.txt';
 import { createAccounts, defaultPlan, MODULES } from './accounts.mjs';
 import { teacherPeople, readPeopleForm, passwordForm } from './people-ui.mjs';
 import { createInbox, profileSummary } from './profile.mjs';
@@ -111,10 +112,10 @@ async function teacherPage(env, selected, names) {
     const name = group.find(person => person.id === record.person)?.name;
     const date = new Date(record.at).toLocaleString('pt-BR', { timeZone: 'America/Bahia' });
     return '<article class="item"><div class="row"><strong>' + escape(name) + ' · ' +
-      escape(record.song) + '</strong><small>' + (record.kind === 'video' ? 'Vídeo' : 'Áudio') +
+      escape(record.song) + '</strong><small>' + (record.kind === 'question' ? 'Dúvida' : record.kind === 'video' ? 'Vídeo' : 'Áudio') +
       ' · ' + escape(date) + '</small></div><p>' + escape(record.note || 'Sem observações') +
-      '</p><a class="cta" href="/verao/professor/gravar/' + escape(record.id) + accountQuery +
-      '">Baixar gravação</a><form method="post" action="/verao/professor/feedback' + accountQuery +
+      '</p>' + (record.kind === 'question' ? '' : '<a class="cta" href="/verao/professor/gravar/' + escape(record.id) + accountQuery +
+      '">Baixar gravação</a>') + '<form method="post" action="/verao/professor/feedback' + accountQuery +
       '"><input type="hidden" name="id" value="' + escape(record.id) +
       '"><label for="fb-' + escape(record.id) + '">Feedback do professor</label><textarea id="fb-' + escape(record.id) +
       '" name="feedback" rows="3" maxlength="4000" required>' + escape(record.feedback) +
@@ -150,6 +151,7 @@ async function proxy(req, env, account, group, plan) {
   const url = new URL(req.url);
   const sub = url.pathname.slice(BASE.length);
   const dashboard = sub === '/' || sub === '/index.html';
+  const guitar = plan.modules.includes('guitar');
   const voice = sub === '/minha-voz/' || sub === '/minha-voz/index.html';
   if (sub === '/minha-voz') return redirect(BASE + '/minha-voz/' + url.search);
   if (sub === '/dashboard.js') return response(dashboardSource, 200, { 'Content-Type': 'application/javascript; charset=utf-8' });
@@ -168,6 +170,7 @@ async function proxy(req, env, account, group, plan) {
     if (!mime.includes('text/html')) return response('Estúdio indisponível', 503);
     if (req.method === 'HEAD') return response(null, 200, headersOut);
     const state = await training.load(env, account, group, plan.modules.includes('songs') ? url.searchParams.get('person') : null, dashboard);
+    if (dashboard && guitar) Object.assign(state, await training.load(env, account, group, group[0].id, false));
     const inject = '<script>window.focoVeraoState=' + scriptJSON(state) + ';' +
       'window.focoVeraoGroup=' + scriptJSON(group) + ';window.focoVeraoPlan=' + scriptJSON(plan) + ';' +
       'addEventListener("pageshow",event=>{if(event.persisted)location.reload()});' +
@@ -177,13 +180,33 @@ async function proxy(req, env, account, group, plan) {
     if (!/<script(?=[ >])/i.test(html)) return response('Estúdio indisponível', 503);
     html = html.replace(/<script(?=[ >])/i, () => inject + '<script');
     if (dashboard) {
-      html = html.replace('function readPreviewProfile(){', 'function readPreviewProfile(){if(window.focoVeraoGroup)return window.focoVeraoGroup[0];')
+      if (guitar) {
+        const adapter = '<script>window.fvGuitarStorage=(()=>{const scope=window.focoVeraoGroup[0].id;' +
+          'const state=window.focoVeraoState;const prefix="fv-profile:"+scope+":";let queue=Promise.resolve();const edits={};' +
+          'const key=k=>k==="fvsongs"?"fv-guitar-songs":k==="fvnotes"?"fv-guitar-notes":k.startsWith("fvtime")?"fv-guitar-time:"+k.slice(6):"";' +
+          'return {getItem(k){const name=key(k);return name?edits[name]??state[prefix+name]?.value??localStorage.getItem(k):localStorage.getItem(k)},' +
+          'setItem(k,value){const name=key(k);if(!name){localStorage.setItem(k,value);return}const raw=String(value);edits[name]=raw;' +
+          'queue=queue.then(async()=>{const previous=state[prefix+name];' +
+          'const res=await fetch("/verao/api/progresso",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},' +
+          'body:JSON.stringify({scope,entries:{[name]:{revision:previous?.revision||0,value:raw}}})});' +
+          'if(!res.ok)throw Error();state[prefix+name]=(await res.json()).updated[name]}).catch(()=>alert("A alteração ainda não foi sincronizada. Abra o estúdio novamente."));}}})();</script>';
+        html = html.replace(/<script(?=[ >])[\s\S]*?<\/script>(?=<script)/i, original => original + adapter);
+        const scriptEnd = html.lastIndexOf('</script>');
+        const scriptStart = html.lastIndexOf('<script', scriptEnd);
+        if (scriptStart >= 0 && scriptEnd > scriptStart) {
+          html = html.slice(0,scriptStart) + html.slice(scriptStart,scriptEnd).replaceAll('localStorage.', 'window.fvGuitarStorage.') + html.slice(scriptEnd);
+        }
+      }
+      if (!guitar) html = html.replace('function readPreviewProfile(){', 'function readPreviewProfile(){if(window.focoVeraoGroup)return window.focoVeraoGroup[0];')
         .replace('function readPreviewGroup(){', 'function readPreviewGroup(){if(window.focoVeraoGroup)return window.focoVeraoGroup;');
+      else html = html.replace('function readPreviewProfile(){', 'function readPreviewProfile(){return null;')
+        .replace('function readPreviewGroup(){', 'function readPreviewGroup(){return [];');
       html = html.replace('<div class="premium-actions">','<div class="premium-actions"><form method="post" action="/verao/sair"><button type="submit" aria-label="Sair" style="border-radius:12px;width:auto;padding:6px 10px">Sair</button></form>');
       html = html.replace(/function voiceTime\(date\)\{[^\n]+/, () =>
         'function voiceTime(date){const d=date.toLocaleDateString("pt-BR",{timeZone:"America/Bahia"});' +
-        'return Object.entries(window.focoVeraoState).filter(([k])=>k.endsWith(":fv-voice-time:"+d))' +
+        'return Object.entries(window.focoVeraoState).filter(([k])=>/:fv-(voice|keyboard|guitar)-time:/.test(k)&&k.endsWith(":"+d))' +
         '.reduce((n,[,entry])=>n+(Number(entry.value)||0),0)}');
+      if (guitar) html = html.replace(/function totalTime\(date\)\{[^\n]+/, 'function totalTime(date){return voiceTime(date)}');
       html = html.replace("+'! 👋'", "+'!'");
       html = html.replace(/<\/html>/i, '<script src="/verao/dashboard.js"></script></html>');
     }
@@ -209,7 +232,7 @@ async function boundedJson(req, max) {
 }
 
 async function downloadRecording(req, env, account, metadata) {
-  if (!metadata) return response('Não encontrado', 404);
+  if (!metadata || metadata.kind === 'question') return response('Não encontrado', 404);
   const key = recordingPrefix(account) + metadata.id + '.bin';
   let body = null;
   if (req.method !== 'HEAD') {
@@ -236,12 +259,12 @@ async function recordingPage(env, row, id, url) {
   if (metadata.feedback) keys.push(id + ':' + (metadata.feedbackRevision || 'feedback'));
   const body = '<p><a href="/verao/?painel=avisos">Voltar aos avisos</a> · <a href="/verao/">Início</a></p>' +
     '<section class="shell"><div class="pad"><small>' + escape(member?.name) + ' · ' +
-    (metadata.kind === 'video' ? 'Vídeo' : 'Áudio') + ' · ' +
+    (metadata.kind === 'question' ? 'Dúvida' : metadata.kind === 'video' ? 'Vídeo' : 'Áudio') + ' · ' +
     escape(new Date(metadata.at).toLocaleString('pt-BR', { timeZone: 'America/Bahia' })) +
     '</small><h1>' + escape(metadata.song) + '</h1><p>' + escape(metadata.note) + '</p>' +
-    '<p><a class="cta" href="/verao/gravacao/' + id + '/baixar">Baixar minha gravação</a></p>' +
+    (metadata.kind === 'question' ? '' : '<p><a class="cta" href="/verao/gravacao/' + id + '/baixar">Baixar minha gravação</a></p>') +
     '<h2>Feedback do professor</h2><p style="white-space:pre-wrap">' +
-    escape(metadata.feedback || 'Seu professor recebeu a gravação. O feedback vai aparecer aqui.') + '</p>' +
+    escape(metadata.feedback || 'Seu professor recebeu seu envio. O retorno vai aparecer aqui.') + '</p>' +
     (notice && keys.includes(notice) ? '<form method="post" action="/verao/gravacao/' + id +
       '/ler"><input type="hidden" name="aviso" value="' + escape(notice) + '"><button>Marcar aviso como lido</button></form>' : '') +
     '</div></section>';
@@ -338,12 +361,22 @@ export default {
       const row = candidate && candidate.generation === token?.generation ? candidate : null;
       if (path === BASE + '/sair' && post) return redirect(BASE,logoutCookie);
       if (role !== 'teacher' && !row) {
-        if (path.startsWith(BASE + '/api/') || path.startsWith(BASE + '/professor/')) {
+        if (path.startsWith(BASE + '/api/') || path.startsWith(BASE + '/professor/') || path.startsWith(BASE + '/livro/')) {
           return json({error:'Faça login novamente.'},401);
         }
         return login('',path === BASE + '/professor');
       }
       if (role === 'teacher') {
+        if (post && path === BASE + '/professor/material-livro') {
+          const name = url.searchParams.get('arquivo') || '';
+          const length = Number(req.headers.get('Content-Length'));
+          const type = name === 'original.pdf' ? 'application/pdf' : name === 'guia-53.json' ? 'application/json' : 'image/webp';
+          if (!/^(?:original\.pdf|guia-53\.json|p(?:[1-9]|[1-6][0-9]|7[0-6])\.webp)$/.test(name) ||
+              !Number.isSafeInteger(length) || length < 1 || length > (name === 'original.pdf' ? 20_000_000 : 500_000) ||
+              req.headers.get('Content-Type') !== type) return response(null, 400);
+          await env.MEDIA.put('materials/duas-maozinhas/' + name, await req.arrayBuffer(), { httpMetadata: { contentType: type } });
+          return response(null, 204);
+        }
         if (post && /^\/verao\/professor\/alunos\/(criar|editar|codigo)$/.test(path)) {
           return await teacherAction(req, env, rows, path);
         }
@@ -375,6 +408,44 @@ export default {
       if (path === BASE) return redirect(BASE + '/');
       if (path.startsWith(BASE + '/professor')) return response('Acesso restrito',403);
       const { id: account, group, plan = defaultPlan() } = row;
+      const member = group[0];
+      if (!post && path.startsWith(BASE + '/livro/')) {
+        if (!plan.modules.includes('keyboard') || !member.keyboard?.book) return response(null, 404);
+        const name = path.slice((BASE + '/livro/').length);
+        if (!/^(?:original\.pdf|guia-53\.json|p(?:[1-9]|[1-6][0-9]|7[0-6])\.webp)$/.test(name)) return response(null, 404);
+        const file = await env.MEDIA.get('materials/duas-maozinhas/' + name);
+        if (!file) return response(null, 404);
+        return response(req.method === 'HEAD' ? null : file.body, 200, {
+          'Content-Type': name.endsWith('.pdf') ? 'application/pdf' : name.endsWith('.json') ? 'application/json' : 'image/webp',
+        });
+      }
+      if (!post && (path === BASE + '/meu-teclado' || path === BASE + '/teclado.js')) {
+        if (!plan.modules.includes('keyboard')) return response('Acesso restrito', 403);
+        if (path.endsWith('.js')) return response(keyboardSource, 200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+        const [state, material] = await Promise.all([
+          training.load(env, account, group, member.id, false),
+          member.keyboard?.book ? env.MEDIA.head('materials/duas-maozinhas/original.pdf') : null,
+        ]);
+        const bootstrap = { member, state, instrument: plan.modules.includes('songs') ? 'Meu Piano' : 'Meu Teclado', book: !!material, guide: !!(material && await env.MEDIA.head('materials/duas-maozinhas/guia-53.json')) };
+        return response(shell(bootstrap.instrument, '<div id="teclado"></div><script>window.fvKeyboard=' +
+          scriptJSON(bootstrap) + '</script><script src="/verao/teclado.js"></script>'), 200, {
+          'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': STUDIO_CSP,
+        });
+      }
+      if (post && path === BASE + '/api/duvidas') {
+        if (!plan.modules.includes('keyboard')) return response(null, 403);
+        let data;
+        try { data = await boundedJson(req, 4500); } catch { return response(null, 400); }
+        if (typeof data?.note !== 'string' || !data.note.trim() || data.note.length > 1000 ||
+            typeof data?.song !== 'string' || !data.song.trim() || data.song.length > 150) return response(null, 400);
+        if (data.inbox !== true) return response(null, 400);
+        const existing = await metaObjects(env, account);
+        if (existing.length >= 80) return json({ error: 'Limite de entregas atingido. Fale com o professor.' }, 429);
+        const id = crypto.randomUUID();
+        await writeMeta(env, account, { id, person: member.id, song: data.song.trim(),
+          note: data.note.trim(), kind: 'question', at: new Date().toISOString(), feedback: '', size: 0 });
+        return json({ id, received: true }, 201);
+      }
       if (!post && path === BASE + '/api/perfil') {
         const [state, records] = await Promise.all([
           training.load(env, account, group, null, true, true), allMeta(env, account),
@@ -414,7 +485,7 @@ export default {
         if (!post && !recording[2]) return await recordingPage(env, row, recording[1], url);
         return response(null, 405);
       }
-      if (post && path.startsWith(BASE + '/api/entregas') && !plan.modules.includes('songs')) return response(null, 403);
+      if (post && path.startsWith(BASE + '/api/entregas') && !plan.modules.some(module => ['songs', 'keyboard', 'guitar'].includes(module))) return response(null, 403);
       if (path === BASE + '/api/progresso' && post) return await training.save(req,env,account,group);
       if (post && path === BASE + '/api/entregas/iniciar') {
         const len = Number(req.headers.get('Content-Length'));

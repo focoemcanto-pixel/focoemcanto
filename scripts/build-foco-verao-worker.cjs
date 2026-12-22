@@ -12,10 +12,11 @@ const deployment = path.join(root, 'out', 'foco-verao-worker');
 fs.mkdirSync(deployment, { recursive: true });
 fs.copyFileSync(path.join(output, 'voice.js'), path.join(deployment, 'voice.txt'));
 fs.copyFileSync(path.join(root, 'foco-verao-server', 'dashboard.js'), path.join(deployment, 'dashboard.txt'));
+fs.copyFileSync(path.join(root, 'foco-verao-server', 'keyboard.js'), path.join(deployment, 'keyboard.txt'));
 esbuild.buildSync({
   entryPoints: [path.join(root, 'foco-verao-server', 'worker.mjs')],
   bundle: true,
-  external: ['./voice.txt', './dashboard.txt'],
+  external: ['./voice.txt', './dashboard.txt', './keyboard.txt'],
   format: 'esm',
   target: 'es2022',
   outfile: path.join(deployment, 'worker.mjs'),

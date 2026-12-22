@@ -3,9 +3,11 @@ export const MODULES = {
   breath: 'Respiração',
   vocals: 'Vocalizes',
   songs: 'Treino musical e gravações',
+  keyboard: 'Teclado ou piano',
+  guitar: 'Violão original da Valentina',
 };
 
-export const defaultPlan = () => ({ modules: Object.keys(MODULES), minutes: 30, days: 5 });
+export const defaultPlan = () => ({ modules: ['body', 'breath', 'vocals', 'songs'], minutes: 30, days: 5 });
 export const validUser = name => /^[a-z0-9][a-z0-9-]{2,23}$/.test(name) && name !== 'professor';
 
 const PREFIX = 'accounts/v2/';
